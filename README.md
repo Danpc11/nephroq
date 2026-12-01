@@ -448,11 +448,13 @@ and uncertainty range, combining multiplicatively so a regimen never exceeds ful
 blockade. This is **scenario evaluation, not treatment recommendation** — every
 scenario is shown with the population its effect was estimated in.
 
-**Acute events** (`acute_events.py`). AKI episodes and the SGLT2i initiation dip are
-modelled as transient deflections *on top of* the chronic trajectory
-(`eGFR_observed = eGFR_chronic − D(t)`), so `N(t)` stays monotonic. An AKI episode
-can raise the patient's susceptibility afterward, and a recovering dip can be
-flagged so it is not mistaken for a chronic baseline.
+**Acute events** (`acute_events.py`). AKI episodes are modelled as transient
+deflections *on top of* the chronic trajectory (`eGFR_observed = eGFR_chronic −
+D(t)`), so `N(t)` stays monotonic; an episode can raise the patient's
+susceptibility afterward, and a recovering low value can be flagged so it is not
+mistaken for a chronic baseline. The **acute haemodynamic dip** of drug initiation
+is part of the core model (below), because it persists for as long as the drug is
+taken.
 
 **Full predictive uncertainty** (`uncertainty.py`). The band decomposes into five
 sources — population, personalization, measurement, future covariates, and
@@ -484,9 +486,10 @@ app always displays which one is active.
 | 3. **Default (ships with the repo)** | **Published clinical trials** | **Automatically — no data required** |
 
 **The default tier is trial-anchored.** Progression is fixed by the placebo arms
-of **CREDENCE** and **EMPA-KIDNEY**; treatment effects by **CREDENCE**. Then
-**DAPA-CKD is predicted out-of-sample**, and both its chronic eGFR slope and its
-UACR reduction land inside the published 95% CI. No patient-level data is needed,
+of **CREDENCE** and **EMPA-KIDNEY**; treatment effects and the acute dip by
+**CREDENCE**. Then **DAPA-CKD is predicted out-of-sample**: its acute eGFR change,
+chronic and total eGFR slopes and UACR reduction all land inside the published
+95% CIs. No patient-level data is needed,
 because the anchors are published aggregate results.
 
 ---
@@ -633,17 +636,33 @@ cd src
 python insilico_trial.py       # in-silico replication of 3 trials
 ```
 
-Parameters are fitted on **CREDENCE** (with **EMPA-KIDNEY** anchoring the
-saturation ceiling), then **frozen**. **DAPA-CKD is predicted out-of-sample**,
-from its published baseline characteristics alone — no parameter is left to turn.
-Agreement on the fitted trials is guaranteed by construction and is *not*
-evidence; all the weight is on DAPA-CKD:
+Four parameters are fitted on **CREDENCE** only (progression scale on the placebo
+arm, treatment effect on the chronic slope, anti-albuminuric effect on the UACR
+reduction, and the **fractional acute dip** on the week-3 eGFR change), with
+**EMPA-KIDNEY** anchoring the saturation ceiling, then **frozen**. Everything else is
+predicted from the trials' published baseline characteristics alone. The measured
+eGFR on treatment is `G_MAX·N^α·(1 − dip·u·(1 − e^(−t/τ)))`: the dip lowers what is
+measured, persists while the drug is taken, and leaves the filtering capacity and
+the hazard untouched (the injury-side effect of the same haemodynamic change is
+`eff_hf`). A fractional dip predicts an absolute dip proportional to baseline eGFR,
+which trials enrolled at different eGFR can falsify.
 
-| DAPA-CKD (held out) | Model | Published |
-|---|---|---|
-| Chronic eGFR slope difference | **2.10** | 2.26 (95% CI 1.88–2.64) — PASS |
-| UACR reduction | **31.0 %** | 35.1 % (95% CI 30.6–39.4) — PASS |
-| Placebo-arm slope | −3.51 | −3.83 |
+| Predicted endpoint | Model | Published (95 % CI) | |
+|---|---|---|---|
+| DAPA-CKD (T2D), acute change to week 2 | −2.44 | −2.61 (−3.06 to −2.16) | PASS |
+| DAPA-CKD (T2D), chronic slope difference | 2.23 | 2.26 (1.88 to 2.64) | PASS |
+| DAPA-CKD (T2D), **total slope difference** | **1.18** | 1.18 (0.79 to 1.56) | PASS |
+| DAPA-CKD (T2D), UACR reduction | 31.0 % | 35.1 % (30.6 to 39.4) | PASS |
+| CREDENCE, total slope difference (not fitted) | 1.56 | 1.52 (1.11 to 1.93) | PASS |
+| EMPA-KIDNEY, acute change to month 2 | −2.05 | −2.12 (−2.41 to −1.83) | PASS |
+| EMPA-KIDNEY, chronic slope difference | 1.66 | 1.37 (1.16 to 1.59) | FAIL |
+
+The fitted dip (5.8 %) matches the 6 % (5–6 %) fractional dip EMPA-KIDNEY reported.
+The one miss is informative: EMPA-KIDNEY is only ~46 % diabetic and less
+albuminuric, and its absolute benefit was smaller in exactly those patients; a model
+calibrated on albuminuric type 2 diabetes over-predicts it. Because the dip is paid
+up front, the total-slope benefit over 2–3 years is about half the chronic one,
+as in the trials.
 
 The run writes `results/insilico_trial_report.md`.
 
@@ -769,7 +788,9 @@ Read before citing. These are not boilerplate.
   the usual reading uncertainty.
 
 **Resolved since earlier versions** (noted so stale copies of this list are not
-trusted): the SGLT2i acute haemodynamic dip is now modelled (`acute_events.py`);
+trusted): the acute haemodynamic dip of treatment initiation is part of the core
+model and is tested against three trials (`model_core.acute_factor`,
+`insilico_trial.py`);
 the uncertainty band now decomposes five sources into a genuine predictive interval
 (`uncertainty.py`), not just parameter spread.
 

@@ -16,7 +16,8 @@ The hazard is `model_core.renal_hazard_v2`:
               + (1 - eff_met u) [ w_a1c (A1c-6.5)+ + k_alb log(1 + UACR(N)/30)
                                   + w_sbp (SBP-130)+/10 ],
 with s = 1/N the per-unit load index and UACR(N) = UACR0 (N0/N)^beta (1 - eff_alb u)
-the endogenous albuminuria. A patient's personal injury rate `scale` multiplies
+the endogenous albuminuria. With treatment (u > 0) the observed eGFR carries the
+acute haemodynamic dip, 1 - acute_dip u (1 - exp(-t / ACUTE_TAU_YEARS)). A patient's personal injury rate `scale` multiplies
 every injury coefficient (k_hf, w_a1c, k_alb, w_sbp) and leaves the baseline loss
 k0 and the structure (q, s_sat, beta) untouched -- exactly as
 `personalize.patient_params` does.
@@ -98,5 +99,8 @@ def simulate_egfr(q, scale, egfr0, a1c, uacr0, sbp, t_query, dt=DT_DEFAULT,
     cols = np.arange(B)[:, None]
     lnN_q = (1 - w) * traj[i0, cols] + w * traj[i0 + 1, cols]
     egfr = core.egfr_of_N(np.exp(lnN_q))
+    if u and c["acute_dip"]:                 # haemodynamic dip on initiation (observed eGFR)
+        egfr = egfr * (1.0 - c["acute_dip"] * float(u)
+                       * (1.0 - np.exp(-np.maximum(tq2, 0.0) / core.ACUTE_TAU_YEARS)))
     # scalar parameters still return a (1, T) batch, so callers index [0] safely
     return egfr.reshape((shape if shape else (1,)) + (tq2.shape[1],))

@@ -63,8 +63,11 @@ def test_more_drugs_slow_progression_and_combine_below_100pct():
                                   regimen=te.Regimen(("sglt2i", "raasi", "finerenone")),
                                   years=8)
     e5 = lambda r: np.interp(5, r["t"], r["egfr"])
-    assert e5(sglt) > e5(none)              # treatment helps
-    assert e5(triple) >= e5(sglt)           # more helps at least as much
+    c5 = lambda r: np.interp(5, r["t"], r["egfr_capacity"])
+    assert e5(sglt) > e5(none)              # treatment helps, dip included
+    assert c5(triple) >= c5(sglt)           # more drugs preserve at least as much capacity
+    # the measured eGFR carries each drug's dip on top of the preserved capacity
+    assert triple["acute_dip"] > sglt["acute_dip"] > none["acute_dip"] == 0.0
 
     # multiplicative combination never exceeds full blockade
     eff = te.Regimen(("sglt2i", "raasi", "finerenone")).effective_effects()

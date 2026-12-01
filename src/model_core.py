@@ -172,27 +172,59 @@ BETA = 1.0       # albuminuria scales ~linearly with the hyperfiltration ratio
 HAZARD_CAP = 50.0   # 1/yr; numerical guard only (see renal_hazard_v2), never biology
 
 # Parameters anchored to PUBLISHED TRIAL DATA rather than to MIMIC.
+# ------------------------------------------------------------------------------
+# ACUTE HAEMODYNAMIC DIP (v2.1)
+# ------------------------------------------------------------------------------
+# SGLT2 inhibitors, RAS blockers and finerenone lower the filtration rate within
+# days of initiation by restoring afferent tone (tubuloglomerular feedback); the
+# fall reverses when the drug is stopped. It is a change in MEASURED GFR, not a
+# loss of filtering capacity, so it multiplies the observed eGFR and leaves the
+# capacity state N and the hazard untouched:
+#
+#     eGFR_obs(t) = G_MAX * N(t)^ALPHA * (1 - acute_dip * u * (1 - exp(-t / ACUTE_TAU))),
+#
+# with acute_dip the fractional fall at full effect, u the treatment indicator
+# (initiated at t = 0) and ACUTE_TAU the onset time constant. The injury-side
+# consequence of the same haemodynamic change -- less hyperfiltration injury --
+# is the separate coefficient eff_hf. A fractional dip predicts an absolute dip
+# proportional to the eGFR at initiation, which the trials test (insilico_trial).
+ACUTE_TAU_YEARS = 3.0 / 365.25
+ACUTE_DIP_TRIAL = 0.058        # fitted on CREDENCE week 3 (insilico_trial.fit, n = 2000)
+
+
+def acute_factor(t, u=0.0, p=None):
+    """Multiplier of the observed eGFR at times `t` after initiation (1 = no dip)."""
+    p = TRIAL_CALIBRATION_V2 if p is None else p
+    t = np.asarray(t, dtype=float)
+    d = float(p.get("acute_dip", 0.0)) * float(u)
+    if d == 0.0:
+        return np.ones_like(t)
+    return 1.0 - d * (1.0 - np.exp(-np.maximum(t, 0.0) / ACUTE_TAU_YEARS))
+
+
 # Progression (hazard scale) is fixed by the placebo arms of CREDENCE and
-# EMPA-KIDNEY; the treatment effects by CREDENCE's chronic-slope difference and
-# its 31% UACR reduction. DAPA-CKD is then predicted OUT-OF-SAMPLE and passes
+# EMPA-KIDNEY; the treatment effects by CREDENCE's chronic-slope difference,
+# its 31% UACR reduction and its week-3 acute dip. DAPA-CKD is then predicted
+# OUT-OF-SAMPLE (acute change, chronic and total slopes, UACR) and passes
 # (see results/insilico_trial_report.md).
 TRIAL_CALIBRATION_V2 = dict(
     q=1.52,
-    k_hf=0.0141 * 0.730,                    # hazard scale 0.730
+    k_hf=0.0141 * 0.739,                    # hazard scale 0.739
     k0=0.0030,
-    w_a1c=0.0144 * 0.730,
+    w_a1c=0.0144 * 0.739,
     # ALBUMINURIC coefficient (Round 16). Same numeric value as the old w_uacr,
     # so the trial path is unchanged; it is now a NAMED, independently
     # calibratable term (the trials are where albuminuria is observable, so this
     # is the domain that pins it -- not MIMIC). w_uacr is kept below only for
     # backward compatibility with code that still reads that key; the hazard uses
     # k_alb (see _k_alb_of).
-    k_alb=0.0180 * 0.730,
-    w_uacr=0.0180 * 0.730,
-    w_sbp=0.0108 * 0.730,
+    k_alb=0.0180 * 0.739,
+    w_uacr=0.0180 * 0.739,
+    w_sbp=0.0108 * 0.739,
     eff_met=0.669,
     eff_hf=0.521,
     eff_alb=0.286,
+    acute_dip=ACUTE_DIP_TRIAL,              # fitted on CREDENCE's week-3 fall
     s_sat=S_SAT,
     beta=BETA,
     source="in-silico replication: fitted on CREDENCE + EMPA-KIDNEY placebo arms; "
@@ -294,7 +326,7 @@ def simulate_trajectory_v2(egfr0, a1c, uacr0, sbp, u=0.0, p=None, years=15, n=40
     sol = solve_ivp(rhs, (0, years), [N0], t_eval=t_eval, method="LSODA",
                     rtol=1e-6, atol=1e-9)
     N = np.maximum(sol.y[0], 1e-3)
-    egfr = np.array([egfr_of_N(x) for x in N])
+    egfr = np.array([egfr_of_N(x) for x in N]) * acute_factor(sol.t, u, p)
     uacr = np.array([uacr_of_state(x, N0, uacr0, u, p["eff_alb"], p.get("beta", BETA))
                      for x in N])
 
@@ -354,6 +386,7 @@ def predict_egfr_at_v2(egfr0, a1c, uacr0, sbp, u, p, t_query, years=None):
                                                years=t_end, n=200)
         return np.interp(t_query, t, egfr)
     egfr_unique = np.array([egfr_of_N(max(x, 1e-3)) for x in sol.y[0]])
+    egfr_unique = egfr_unique * acute_factor(t_unique, u, p)
     return egfr_unique[inverse]
 
 
@@ -414,15 +447,16 @@ def predict_egfr_at_v2_batched(egfr0, a1c, uacr0, sbp, u, param_sets, t_query):
         return np.stack([predict_egfr_at_v2(egfr0, a1c, uacr0, sbp, u, p, t_query)
                          for p in param_sets])
     egfr = np.vectorize(lambda x: egfr_of_N(max(x, 1e-3)))(sol.y)   # (B, n_unique)
+    egfr = egfr * np.stack([acute_factor(t_unique, u, p) for p in param_sets])
     return egfr[:, inverse]
 
 
 # ==============================================================================
 # Configuration identity (audit P0.5) and eGFR domain (audit P0.2)
 # ==============================================================================
-EQUATIONS_VERSION = "v2-two-term-saturating-hazard"
+EQUATIONS_VERSION = "v2.1-two-term-saturating-hazard-acute-dip"
 _SIM_KEYS = ("q", "k_hf", "k0", "w_a1c", "k_alb", "w_sbp",
-             "eff_met", "eff_hf", "eff_alb", "s_sat", "beta")
+             "eff_met", "eff_hf", "eff_alb", "acute_dip", "s_sat", "beta")
 
 
 def sim_config(p=None):
@@ -438,7 +472,8 @@ def sim_config(p=None):
     cfg["k0"] = float(p.get("k0", K0_DEFAULT))
     cfg["s_sat"] = float(p.get("s_sat", S_SAT))
     cfg["beta"] = float(p.get("beta", BETA))
-    cfg.update(G_MAX=G_MAX, ALPHA=ALPHA, HAZARD_CAP=HAZARD_CAP, N_FLOOR=N_FLOOR)
+    cfg.update(G_MAX=G_MAX, ALPHA=ALPHA, HAZARD_CAP=HAZARD_CAP, N_FLOOR=N_FLOOR,
+               ACUTE_TAU_YEARS=ACUTE_TAU_YEARS)
     cfg["equations"] = EQUATIONS_VERSION
     return cfg
 

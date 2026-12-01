@@ -2,6 +2,41 @@
 
 Notable fixes and changes to NephroQ, driven by several rounds of detailed code review. For currently open limitations, see the **Limitations** section of the [README](../README.md).
 
+## Round 31 — acute haemodynamic dip; total slope predicted (v0.19.0)
+
+Interpreting CKD trials needs the total eGFR slope, which mixes the acute dip of drug
+initiation with the chronic slope; the model had no dip and could be scored only on
+chronic slopes.
+
+- **Model v2.1.** The measured eGFR on treatment is
+  `G_MAX·N^α·(1 − acute_dip·u·(1 − e^(−t/τ)))`, τ = 3 days (`model_core.acute_factor`). The
+  dip lowers what is measured, persists on treatment and leaves `N` and the hazard untouched.
+  Applied in `simulate_trajectory_v2`, `predict_egfr_at_v2`, the batched predictor and
+  `fast_sim`; part of `sim_config`/`config_hash` (networks retrain).
+- **In-silico trials score acute, chronic and total slopes on each trial's own windows**
+  (week 3 CREDENCE, week 2 DAPA-CKD, month 2 EMPA-KIDNEY). The dip is fitted on CREDENCE's
+  week-3 change only (`acute_dip` = 0.058, matching the 6 % EMPA-KIDNEY reported). Predicted
+  and inside the published 95 % CIs: DAPA-CKD acute change (−2.44 vs −2.61), chronic slope
+  (2.23 vs 2.26), **total slope (1.18 vs 1.18)** and UACR reduction; CREDENCE total slope
+  (1.56 vs 1.52, not fitted); EMPA-KIDNEY acute change (−2.05 vs −2.12). EMPA-KIDNEY's chronic
+  slope difference is now scored against its CI and **fails** (1.66 vs 1.37, CI 1.16–1.59):
+  a model calibrated on albuminuric type 2 diabetes over-predicts the benefit in a cohort
+  that is ~46 % diabetic and less albuminuric. 6/7 predicted endpoints pass.
+- **Error fixed: the progression scale missed the albuminuric term** in `insilico_trial._params`,
+  which scaled `w_uacr` while the hazard reads `k_alb` (the Round-16 bug, in the trial
+  fit). With `k_alb` scaled, the refitted progression scale is 0.739 (was 0.730); the shipped
+  calibration is updated. The trial arms now run vectorized with `fast_sim` (7 s for the
+  full replication).
+- **Treatment engine**: each drug has its own dip (SGLT2i fitted; RAS inhibitor 6 % and
+  finerenone 4.5 % as flagged placeholders; GLP-1 RA none), combined multiplicatively;
+  scenarios return the measured eGFR and the dip-free `egfr_capacity`.
+- **Error fixed: the legacy SGLT2i dip recovered within weeks** (`acute_events`, τ = 4 weeks),
+  contradicting the trials, where the dip persists on treatment. It is now persistent, and
+  documented as an annotation for observed histories, never to be added to a treated
+  simulation.
+- Tests: 9 new (`tests/test_acute_dip.py`) plus the scenario test, which now compares
+  preserved capacity. Suite: 205.
+
 ## Round 30 — core cap for shared compute nodes (v0.18.1)
 
 Network training set torch to every core of the machine (`os.cpu_count()`), ignoring

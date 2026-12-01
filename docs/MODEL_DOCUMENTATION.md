@@ -135,6 +135,26 @@ albuminuria → UACR reduced by (1 − eff_alb·u)
 
 The efficacies are **anchored to trial effect sizes, not freely fitted** (see §3).
 
+### 2.3.1 Acute haemodynamic dip (v2.1)
+
+Drugs that restore afferent tone (SGLT2 inhibitors, RAS blockers, finerenone) lower
+the measured GFR within days of initiation; the fall persists while the drug is
+taken and reverses when it is stopped. It is a change in measured filtration, not
+in filtering capacity, so it multiplies the observable and leaves `N` and the
+hazard untouched:
+
+    eGFR_obs(t) = G_MAX · N(t)^α · (1 − d · u · (1 − exp(−t/τ))),
+
+where `d` is the fractional dip at full effect (`acute_dip`), `u` the treatment
+indicator (initiated at t = 0) and `τ` = 3 days the onset time constant. The
+injury-side consequence of the same haemodynamic change (less hyperfiltration
+injury) is the separate coefficient `eff_hf`. With the trial calibration
+`d` = 0.058, fitted on CREDENCE's week-3 change; it predicts the acute changes of
+DAPA-CKD and EMPA-KIDNEY and DAPA-CKD's total slope (`insilico_trial.py`). After
+onset the measured slope is the capacity decline seen through the factor
+`(1 − d)`. In the treatment engine each drug carries its own `d`, combined
+multiplicatively across a regimen.
+
 ### 2.4 Numerical guard
 
 The hazard is capped at `HAZARD_CAP = 50/yr`. This is a numerical guard, not biology: at

@@ -9,10 +9,13 @@ important things are NOT chronic nephron loss:
      patient more susceptible afterwards. Feeding the acute nadir in as a chronic
      baseline is exactly the bias the confirmed-index date was built to avoid;
      modelling AKI explicitly is the principled fix.
-  2. The SGLT2i acute dip: starting an SGLT2 inhibitor causes a small, reversible
-     eGFR drop over the first weeks (the README notes the core does not model it),
-     which then reverses into a slower chronic slope. Reading that dip as
-     progression would misjudge the drug.
+  2. The SGLT2i acute dip: starting an SGLT2 inhibitor lowers measured eGFR by
+     ~6 % within days; the fall PERSISTS while the drug is taken and reverses only
+     when it is stopped. Reading that dip as progression would misjudge the drug.
+     The core model now carries it for simulated treatment (model_core.acute_factor,
+     applied whenever u > 0); the event here is for annotating OBSERVED histories
+     or trajectories simulated without treatment, and must not be added on top of
+     a treated simulation.
 
 Both are TRANSIENT deflections ON TOP of the chronic trajectory, so both are
 modelled the same way and kept OUT of the core ODE:
@@ -38,7 +41,7 @@ import numpy as np
 # Default recovery time constants (years). AKI resolves over weeks; the SGLT2i dip
 # over a few weeks too, but it is smaller and essentially fully reversible.
 TAU_AKI = 0.12          # ~6 weeks e-folding
-TAU_SGLT2_DIP = 0.08    # ~4 weeks
+TAU_SGLT2_DIP = np.inf  # no recovery while the drug is taken (reverses on stopping)
 RHO_SUSCEPTIBILITY = 0.15   # fractional s_i increase per unit AKI severity
 
 
@@ -81,13 +84,18 @@ def apply_acute(t, egfr_chronic, events) -> np.ndarray:
     return np.clip(obs, 1.0, None)
 
 
-def sglt2_dip_event(t_onset, egfr_at_onset, dip_fraction=0.06) -> AcuteEvent:
+def sglt2_dip_event(t_onset, egfr_at_onset, dip_fraction=None) -> AcuteEvent:
     """
-    The SGLT2i initiation dip: a reversible drop of ~5-6% of current eGFR over the
-    first weeks (consistent with the published acute eGFR change on drug start).
-    Fully recoverable (permanent_fraction 0): it reverses into the chronic benefit,
-    which the core already models via the eff_* attenuation.
+    The SGLT2i initiation dip: a fall of ~6 % of current eGFR (default: the
+    fraction fitted on CREDENCE, model_core.ACUTE_DIP_TRIAL) that persists while
+    the drug is taken. Trials show it does not recover on treatment: the eGFR
+    stays below the placebo arm by about the dip, and the chronic slope is slower
+    from that lower level. It is not loss of capacity (permanent_fraction 0); it
+    reverses when the drug is stopped, which this event does not model.
     """
+    if dip_fraction is None:
+        import model_core
+        dip_fraction = model_core.ACUTE_DIP_TRIAL
     return AcuteEvent(t_onset=t_onset,
                       magnitude=float(dip_fraction) * float(egfr_at_onset),
                       tau=TAU_SGLT2_DIP, permanent_fraction=0.0, kind="sglt2_dip")

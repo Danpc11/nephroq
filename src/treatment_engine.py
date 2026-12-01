@@ -44,6 +44,7 @@ class DrugEffect:
     hf: float = 0.0            # hyperfiltration
     met: float = 0.0           # metabolic insult
     alb: float = 0.0           # albuminuria
+    dip: float = 0.0           # fractional acute haemodynamic fall of measured eGFR
     hf_range: tuple = (0.0, 0.0)
     alb_range: tuple = (0.0, 0.0)
     evidence: str = ""
@@ -56,21 +57,25 @@ class DrugEffect:
 DRUGS = {
     "sglt2i": DrugEffect(
         "SGLT2 inhibitor", hf=0.521, met=0.669, alb=0.286,
+        dip=core.ACUTE_DIP_TRIAL,          # fitted on CREDENCE; predicts DAPA-CKD, EMPA-KIDNEY
         hf_range=(0.40, 0.62), alb_range=(0.20, 0.40),
         evidence="CREDENCE / DAPA-CKD / EMPA-KIDNEY (placebo-controlled)",
         population="T2D + CKD, mostly albuminuric"),
     "raasi": DrugEffect(
         "RAAS inhibitor (ACEi/ARB)", hf=0.30, met=0.0, alb=0.35,
+        dip=0.06,                          # placeholder: typical 5-10 % initial fall
         hf_range=(0.20, 0.40), alb_range=(0.25, 0.45),
         evidence="RENAAL / IDNT (background therapy in the SGLT2i trials)",
         population="T2D nephropathy, albuminuric"),
     "finerenone": DrugEffect(
         "Finerenone (ns-MRA)", hf=0.15, met=0.0, alb=0.30,
+        dip=0.045,                         # placeholder: ~2 mL/min initial fall at eGFR ~44
         hf_range=(0.08, 0.22), alb_range=(0.20, 0.40),
         evidence="FIDELIO-DKD / FIGARO-DKD",
         population="T2D + CKD, albuminuric, on RAASi"),
     "glp1ra": DrugEffect(
         "GLP-1 receptor agonist", hf=0.10, met=0.40, alb=0.20,
+        dip=0.0,                           # no consistent haemodynamic dip assumed
         hf_range=(0.05, 0.18), alb_range=(0.10, 0.30),
         evidence="FLOW (semaglutide, kidney outcomes)",
         population="T2D + CKD"),
@@ -103,7 +108,8 @@ class Regimen:
     def effective_effects(self, lo_hi=None):
         return dict(hf=self._combined("hf", lo_hi),
                     met=self._combined("met", lo_hi),
-                    alb=self._combined("alb", lo_hi))
+                    alb=self._combined("alb", lo_hi),
+                    dip=self._combined("dip"))
 
 
 def params_for_regimen(base_params: dict, regimen: Regimen, lo_hi=None) -> dict:
@@ -118,6 +124,7 @@ def params_for_regimen(base_params: dict, regimen: Regimen, lo_hi=None) -> dict:
     p["eff_hf"] = eff["hf"]
     p["eff_met"] = eff["met"]
     p["eff_alb"] = eff["alb"]
+    p["acute_dip"] = eff["dip"]          # each drug's own dip, not the SGLT2i default
     return p
 
 
@@ -136,13 +143,20 @@ def evaluate_scenario(egfr0, a1c, uacr0, sbp, regimen: Regimen,
         p = params_for_regimen(base, regimen, lo_hi)
         t, e, _, td = core.simulate_trajectory_v2(egfr0, a1c, uacr0, sbp, u=u, p=p,
                                                   years=years, n=n)
-        return t, e, td
+        return t, e, td, p
 
-    t, e_mid, td_mid = run(None)
+    t, e_mid, td_mid, p_mid = run(None)
     # band: 'lo' efficacy -> faster decline (worse); 'hi' efficacy -> slower (better)
-    _, e_worse, _ = run(0)
-    _, e_better, _ = run(1)
-    return dict(t=t, egfr=e_mid, egfr_worse=e_worse, egfr_better=e_better,
+    _, e_worse, _, _ = run(0)
+    _, e_better, _, _ = run(1)
+    # `egfr` is the MEASURED eGFR, including each drug's acute haemodynamic dip
+    # (reversible on stopping); `egfr_capacity` removes the dip and shows the
+    # filtering capacity the regimen preserves. Comparing regimens over a few
+    # years, the dip can make a regimen that preserves more capacity show a lower
+    # measured eGFR.
+    cap = e_mid / core.acute_factor(t, u, p_mid)
+    return dict(t=t, egfr=e_mid, egfr_capacity=cap, egfr_worse=e_worse,
+                egfr_better=e_better, acute_dip=float(p_mid.get("acute_dip", 0.0) * u),
                 time_to_threshold=td_mid, regimen=[d for d in regimen.drugs])
 
 

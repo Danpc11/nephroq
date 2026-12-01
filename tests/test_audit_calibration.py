@@ -82,4 +82,4 @@ def test_underestimate_message_does_not_blame_chronic_only(capsys):
 def test_reference_scale_matches_model_core():
     """The audit must compare against the SAME anchored parameters the app ships."""
     ref = core.TRIAL_CALIBRATION_V2
-    assert ref["k_hf"] / audit.K_HF_BASE == pytest.approx(0.730, rel=1e-3)
+    assert ref["k_hf"] / audit.K_HF_BASE == pytest.approx(0.739, rel=1e-3)
