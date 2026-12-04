@@ -90,7 +90,7 @@ def train_mlp_baseline(n=20000, seed=7):
 
 def run(n_test=300, seed=2026, n_draws=500, verbose=True):
     rng = np.random.default_rng(seed)
-    net = npe.load() if os.path.exists(npe.MODEL_PATH) else npe.train()[0]
+    net = npe.load_or_train(verbose=verbose)
     if verbose:
         print("Training the MLP-ensemble baseline under the NPE prior...")
     mlp = train_mlp_baseline()

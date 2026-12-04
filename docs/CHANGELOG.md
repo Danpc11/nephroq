@@ -2,6 +2,23 @@
 
 Notable fixes and changes to NephroQ, driven by several rounds of detailed code review. For currently open limitations, see the **Limitations** section of the [README](../README.md).
 
+## Round 32 — v0.19 results recorded; benchmark re-run on the wide box (v0.19.1)
+
+- **MIMIC-IV patient-level validation re-run with v0.19.0** (box 0.02–6×, between-visit
+  deviation, cross-fitted intervals, cohort rebuilt with blood-only lab items; 8 662 training /
+  855 test patients, 1 254 held-out visits). The over-predicted decline of v0.17 is mostly gone
+  (bias −0.85 at 1 year, −1.77 at 3 years); the deviation raises 90 % coverage from 70 % to
+  84 %. The mechanistic reference ties with last observed value, least squares and the MLP
+  ensemble and stays behind gradient boosting (ΔRMSE +1.43 to +3.04); the hybrid ties with
+  gradient boosting on every metric. K = 3 population components, which differ in injury rate
+  (0.08×, 1.46×, 4.84×) and not in `q`. README and `results/mimic_patient_validation.*` updated.
+- **Posterior benchmark re-run** on the 0.02–6× box and model v2.1: NPE RMSE 9.44, 90 % coverage
+  90 %, all SBC p > 0.05; exact grid 9.69, 90 %; `q` fixed 10.50, 83 %. The grid reference fails
+  SBC for the log injury rate on the wider box (p = 0.01) and is kept as a forecast reference.
+- **Error fixed: the benchmark refused stale cached weights** (`benchmark_posterior.py` called
+  `npe.load()` whenever the file existed, which raises after a box or model change). It now uses
+  `npe.load_or_train`.
+
 ## Round 31 — acute haemodynamic dip; total slope predicted (v0.19.0)
 
 Interpreting CKD trials needs the total eGFR slope, which mixes the acute dip of drug

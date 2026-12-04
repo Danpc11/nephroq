@@ -11,8 +11,8 @@ authors:
   - family-names: "Tovar-Romero"
     given-names: "Hugo Antonio"
     affiliation: "INMEGEN / UNAM, Facultad de Ciencias"
-version: "0.19.0"
-date-released: 2026-11-24
+version: "0.19.1"
+date-released: 2026-12-04
 license: MIT
 repository-code: "https://github.com/Danpc11/nephroq"
 keywords:

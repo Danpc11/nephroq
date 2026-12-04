@@ -226,46 +226,44 @@ projected with the mechanistic ODE. Nothing is fixed that the data cannot pin
 down; the unidentifiable exponent is integrated over instead.
 
 The benchmark (`python benchmark_posterior.py`) scores every method on 300
-held-out virtual patients (2–9 visits over 0.5–8 years, noise SD 6) against an
-**exact Bayesian posterior** computed by brute force on a 3-D grid under the same
-prior and likelihood:
+held-out virtual patients (2–9 visits over 0.5–8 years, noise SD 6; injury-rate
+box 0.02–6×, model v2.1) against an **exact Bayesian posterior** computed by
+brute force on a 3-D grid under the same prior and likelihood:
 
 | Method | Forecast RMSE | 90 % interval coverage | CRPS | ms / patient |
 |---|---|---|---|---|
-| Population parameters | 24.87 | — | — | — |
-| MLP ensemble (current app) | 12.46 | **33 %** | 7.11 | 2.7 |
-| Least squares, rate only | 11.29 | — | — | 5.5 |
-| Least squares, rate + baseline eGFR | 10.39 | — | — | 172 |
-| **NPE (posterior predictive)** | **9.47** | **91 %** | **3.63** | 61 |
-| NPE with `q` fixed at population (ablation) | 11.87 | 83 % | 5.49 | — |
-| Exact posterior (grid reference) | 9.35 | 92 % | 3.59 | 962 |
+| Population parameters | 27.33 | — | — | — |
+| MLP ensemble (current app) | 12.44 | **30 %** | 7.55 | 2.6 |
+| Least squares, rate only | 11.67 | — | — | 5.0 |
+| Least squares, rate + baseline eGFR | 10.98 | — | — | 186 |
+| **NPE (posterior predictive)** | **9.44** | **90 %** | **4.02** | 53 |
+| NPE with `q` fixed at population (ablation) | 10.50 | 83 % | 5.00 | — |
+| Exact posterior (grid reference) | 9.69 | 90 % | 4.11 | 959 |
 
 ![Posterior benchmark](results/posterior_benchmark.png)
 
 Three results:
 
 1. **The neural posterior matches the exact one** in accuracy and calibration
-   (RMSE 9.47 vs 9.35; 90 % intervals cover 91 % vs 92 %) at ~1/16 of the cost.
-   Simulation-based calibration ranks (panels a–c) are consistent with uniform
-   (all SBC p ≥ 0.05).
+   (RMSE 9.44 vs 9.69; 90 % intervals cover 90 % in both) at ~1/18 of the cost.
+   Its simulation-based calibration ranks (panels a–c) are consistent with
+   uniform (SBC p 0.55, 0.09 and 0.18 for `q`, log rate and baseline eGFR).
 2. **The current MLP ensemble is badly overconfident**: its nominal 90 %
-   intervals contain the truth 33 % of the time (panel d). Ensemble spread is not
+   intervals contain the truth 30 % of the time (panel d). Ensemble spread is not
    a posterior.
 3. **Integrating over `q` beats fixing it.** Replacing the posterior draws of `q`
-   by the population value raises the error from 9.47 to 11.87 and drops the
+   by the population value raises the error from 9.44 to 10.50 and drops the
    90 % coverage to 83 %. `q` is weakly identified per patient (the data shrink
-   its prior variance by only 12–21 %), but the forecast still needs its
+   its prior variance by only 4–12 %), but the forecast still needs its
    uncertainty.
 
-These numbers were obtained with the injury-rate box 0.25–6×; v0.18 widens it to
-0.02–6× and the benchmark is being re-run.
-
 Honest limits of this module: it is trained on simulations of *this* model, so
-it inherits every assumption of the model; the network contracts `q` somewhat
-more than the exact posterior (21 % vs 12 %) and the SBC test for the baseline
-eGFR is at the threshold (p = 0.05), so a larger training set or an ensemble of
-flows may help; and the app still uses the MLP ensemble until the module is wired
-in. The fit to real patients is tested by the MIMIC-IV validation below. Install with `pip install -r requirements-npe.txt`.
+it inherits every assumption of the model; the network contracts `q` more than
+the exact posterior (12 % vs 4 %); on the wider box the grid reference's SBC
+test for the log injury rate fails (p = 0.01), so at this grid resolution it is
+a reference for the forecast rather than for that marginal; the baseline-eGFR
+intervals cover 86 %; and the app still uses the MLP ensemble until the module is
+wired in. The fit to real patients is tested by the MIMIC-IV validation below. Install with `pip install -r requirements-npe.txt`.
 
 ### Patient-level validation on real trajectories (MIMIC-IV)
 
@@ -337,52 +335,65 @@ on that machine) and the **aggregate** report `mimic_patient_validation.md` and
 `.png`, which are the only outputs that may be shared. On a compute node, set
 `NEPHROQ_OUT_DIR` (see *Running analyses on a compute node*).
 
-**Result** (protocol of v0.17; v0.18 widens the injury-rate box and adds the
-comparators and diagnostics above, and is being re-run; MIMIC-IV 3.1; 8 663
-training and 854 temporally held-out test
-patients; 1 252 held-out visits; full report in
+**Result** (v0.19.0, protocol of v0.18: injury-rate box 0.02–6×, between-visit
+deviation, cross-fitted intervals; cohort rebuilt with blood-only lab items;
+MIMIC-IV 3.1; 8 662 training and 855 temporally held-out test patients; 1 254
+held-out visits, all horizons pooled; full report in
 [`results/mimic_patient_validation.md`](results/mimic_patient_validation.md)):
 
 | Method | RMSE | MAE | 90 % coverage | CRPS | AUC, eGFR < 30 |
 |---|---|---|---|---|---|
-| Population parameters | 18.34 | 13.55 | — | — | — |
-| MLP ensemble (current app) | 16.60 | 12.26 | 59 % | 9.65 | 0.888 |
-| Least squares, rate only | 16.31 | 11.85 | — | — | — |
-| NPE, uniform prior | 18.25 | 13.00 | 64 % | 9.78 | 0.844 |
-| **NPE, retrained on the learned prior** | 16.64 | 11.64 | 67 % | 9.00 | 0.846 |
-| **Hybrid (NPE + residual correction)** | **14.34** | 10.39 | **86 %** | **7.55** | 0.882 |
-| Mixed-model slope (empirical Bayes) | 20.55 | 14.20 | 73 % | 10.84 | 0.847 |
-| Gradient boosting (trained on MIMIC) | 14.42 | **10.38** | **86 %** | 7.56 | 0.881 |
+| Population parameters | 18.32 | 13.55 | — | — | — |
+| Last observed value | 16.05 | 11.10 | 87 % | 8.16 | 0.867 |
+| MLP ensemble (current app) | 16.63 | 12.25 | 62 % | 9.54 | 0.886 |
+| Least squares, rate only | 17.43 | 12.56 | — | — | — |
+| Mixed-model slope (empirical Bayes) | 20.53 | 14.20 | 73 % | 10.83 | 0.847 |
+| NPE, uniform prior | 17.33 | 12.06 | 70 % | 9.20 | 0.844 |
+| NPE, retrained on the learned prior | 16.69 | 11.64 | 70 % | 9.01 | 0.843 |
+| **NPE, learned prior + between-visit deviation** | 16.69 | 11.64 | 84 % | 8.68 | 0.853 |
+| **Hybrid (NPE + residual correction)** | 14.50 | **10.46** | **86 %** | **7.63** | **0.888** |
+| Gradient boosting (trained on MIMIC) | **14.48** | 10.51 | 85 % | 7.66 | 0.884 |
 
-- The **mechanistic posterior**, which learns only a noise model and a
-  9-parameter population prior from MIMIC, beats the population model, the
-  uniform-prior NPE, the per-patient OLS slope and the empirical-Bayes random
-  slope, and is statistically tied with one-parameter least squares (bootstrap
-  ΔRMSE −1.28 to +0.68) and with the MLP ensemble (−1.02 to +0.96). It stays
-  behind gradient boosting trained on the same hospital (+1.42 to +3.03).
-- Its forecasts **over-predict decline**, increasingly with horizon (bias −1.5
-  at 1 year, −3.3 at 3 years; the uniform prior gives −4.3 and −8.5), and its
-  90 % intervals **under-cover (67 %)**. The measurement-noise model (Student-t,
-  scale 2.77, 2.5 degrees of freedom, fitted on short-interval pairs) does not
-  account for the variation that accumulates between visits over years, so the
-  posterior predictive needs either an explicit between-visit deviation term or
-  a calibration of its intervals by horizon.
-- The **hybrid** is statistically indistinguishable from gradient boosting in
-  RMSE (−0.29 to +0.14) and equal on MAE, coverage, CRPS and AUC. On this
-  cohort the mechanistic stage adds no measurable accuracy to a well-tuned
-  data-driven model; its value is that every forecast is produced through an
-  interpretable, simulable model. No superiority is claimed.
-- A **two-component population prior** fits held-out patients better than one
-  (held-out log-likelihood 0.197 vs 0.102 per patient): 69 % with a median
-  injury rate of 0.30× the trial-anchored population (SD of log rate 0.07) and
-  31 % at 2.89× (mean `q` 1.89). The slow component sat against the lower edge
-  of that run's prior box (0.25×), so the box truncated stable patients and may
-  have contributed to the over-predicted decline; v0.18 extends the box to
-  0.02× (ageing-only decline). A better-fitting
-  mixture is evidence of heterogeneity, not of two discrete phenotypes; its
-  stability (bootstrap, three components, a wider box, alternative noise
-  models) is still to be tested, and how fast decline divides between injury
-  rate and `q` is not identified.
+![MIMIC-IV patient-level validation](results/mimic_patient_validation.png)
+
+- The **mechanistic reference** (NPE on the learned prior with the between-visit
+  deviation), which learns only a noise model, a deviation model and a
+  population prior from MIMIC, beats the population model (bootstrap ΔRMSE
+  +0.36 to +2.88 for the population model), the uniform-prior NPE, the per-patient
+  OLS and Theil–Sen slopes and the empirical-Bayes random slope. It is
+  statistically tied with last observed value (−1.47 to +0.20), one-parameter
+  least squares (−0.22 to +1.71) and the MLP ensemble (−1.08 to +0.95), and stays
+  behind gradient boosting trained on the same hospital (+1.43 to +3.04).
+- **The over-predicted decline of v0.17 is mostly gone.** With the box widened
+  to 0.02× the bias is −0.85 at 1 year, −1.77 at 3 years and +1.33 at 5 years
+  (v0.17: −1.5 and −3.3).
+- **The between-visit deviation fixes most of the under-coverage**: variance
+  39.3 + 20.8·Δt (SD 7.8 at 1 year, 10.1 at 3 years), fitted on training
+  patients' held-out visits, raises 90 % coverage from 70 % to 84 % (85 % at
+  1 year, 83 % at 3) and lowers CRPS from 9.01 to 8.68 without changing the
+  point forecast. Coverage is still a few points below nominal. The
+  measurement-noise fit (Student-t, scale 3.10, df at the 2.5 limit) is heavier
+  tailed than any allowed Student-t.
+- The **hybrid** is statistically indistinguishable from gradient boosting on
+  every metric (ΔRMSE −0.19 to +0.23; ΔCRPS −0.15 to +0.09; ΔAUC −0.013 to
+  +0.022). On this cohort the mechanistic stage adds no measurable accuracy to a
+  well-tuned data-driven model; its value is that every forecast is produced
+  through an interpretable, simulable model. No superiority is claimed.
+- **Population prior**: three components are chosen by held-out marginal
+  likelihood (0.028, 0.063, 0.069 per patient for K = 1, 2, 3). 65 %
+  [59–71 %, 30 bootstrap refits] are slow (median injury rate 0.08×, well
+  inside the new floor), 25 % [20–30 %] intermediate (1.46×, wide: SD of log
+  rate 1.13, bootstrap 0.72–2.24×) and 10 % [4–13 %] fast (4.84×). Mean `q`
+  is 1.9–2.0 in all three: the components differ in injury rate, not in `q`.
+  The wide intermediate component reaches within two SDs of the 6× ceiling, so
+  the report flags possible truncation at the top. A better-fitting mixture is
+  evidence of heterogeneity, not of discrete phenotypes; its sensitivity to the
+  noise model is still to be tested.
+- **Identifiability** on the test patients: the data contract the prior
+  variance of `q` by 7 % (uniform prior) and 25 % (learned prior), and of the
+  log injury rate by 40 % and 57 %; the median posterior correlation between
+  them is −0.11. How fast decline divides between injury rate and `q` remains
+  weakly identified.
 - The 5-year horizon has only 38 held-out visits; its numbers are indicative.
 
 ### Honest limits
@@ -798,7 +809,7 @@ the uncertainty band now decomposes five sources into a genuine predictive inter
 
 NephroQ is at **TRL 4** — components validated in a controlled setting: the
 integrated system runs, is calibrated on MIMIC-IV, passes a falsifiable in-silico
-trial replication, and is covered by 183 tests. It is **not** TRL 5: that requires
+trial replication, and is covered by 205 tests. It is **not** TRL 5: that requires
 validation on real data from the target population, which is exactly what the
 pending CRIC individual-level data (and, later, an IMSS-like cohort) would provide.
 Every calibration ships with a `research use — not prospectively validated` label.
