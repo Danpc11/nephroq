@@ -294,27 +294,37 @@ fitted to MIMIC trajectories; only the noise model and the population prior are
 estimated from them. On top, a **hybrid** adds a gradient-boosting correction
 learned on the residuals of the stage-2 forecast.
 
-Thirteen methods are compared on the same visits: population model, last
+Sixteen methods are compared on the same visits: population model, last
 observed value (persistence, with the training patients' change by horizon as
 its predictive distribution), per-patient OLS and Theil–Sen slopes, an
-empirical-Bayes random-slope model, one-parameter least squares (searching the
+empirical-Bayes random-slope model, a **covariate mixed model in the style of
+[Gregorich et al. 2023](https://doi.org/10.1001/jamanetworkopen.2023.1870)**
+(age, sex, HbA1c, log2 UACR and systolic pressure, each with its interaction
+with time; random intercept and slope updated from the whole window), one-parameter least squares (searching the
 same injury-rate range as the NPE prior), the MLP ensemble, NPE under the
 uniform prior, NPE reweighted to the learned prior, NPE retrained on it (with
-measurement noise only, and with a **between-visit deviation**), the hybrid and
-gradient boosting. The deviation term is the observation model's account of
+measurement noise only, and with a **between-visit deviation**), an ablation
+with `q` fixed at the prior mean, a **q-pooled network** (retrained under the
+learned prior with `q` collapsed onto its population mean) with its own
+deviation, the same with a **level-dependent drift** of the deviation (the
+mechanistic reference since v0.19.2), the hybrid and gradient boosting. The deviation term is the observation model's account of
 what short-interval pairs cannot see: over years the observed eGFR wanders
 (intercurrent illness, acute injury and recovery, muscle mass, treatment) in
 ways the monotone mechanistic state cannot follow, so a held-out visit is
 modelled as latent eGFR + measurement noise + a Gaussian deviation whose
 variance grows linearly with the time since the last observation; its two
 parameters are fitted by maximum likelihood on the training patients' held-out
-visits, which the networks never read. The intervals of gradient boosting and
+visits, which the networks never read. The drift gives that deviation a mean
+Δt·(c0 + c1·(e − 60)/30 + c2·max(e − 90, 0)/10), with e the last observed
+eGFR, fitted jointly with the variance: three interpretable coefficients that
+absorb the level-dependent bias of the mechanistic forecast. The intervals of gradient boosting and
 the hybrid are recalibrated with cross-fitted standardized residuals.
 
 Scores: RMSE, MAE, bias, interval coverage and CRPS by horizon, AUC and Brier
 for eGFR < 30, and patient-bootstrap CIs of the differences in RMSE, MAE, CRPS,
-90 % coverage and AUC against the mechanistic reference (NPE with deviation)
-and against gradient boosting. Diagnostics: posterior contraction and
+90 % coverage and AUC against the v0.19.1 mechanistic reference (NPE with
+deviation) and against gradient boosting, and the metrics Gregorich et al.
+report (R², calibration slope and concordance C by horizon) for comparability. Diagnostics: posterior contraction and
 `q`–rate correlation on the test patients (identifiability), bootstrap stability
 of the learned mixture (K chosen among 1–3), and the selection flow by
 exclusion reason with the fraction of recorded deaths. Sensitivity runs fix the
@@ -335,35 +345,57 @@ on that machine) and the **aggregate** report `mimic_patient_validation.md` and
 `.png`, which are the only outputs that may be shared. On a compute node, set
 `NEPHROQ_OUT_DIR` (see *Running analyses on a compute node*).
 
-**Result** (v0.19.0, protocol of v0.18: injury-rate box 0.02–6×, between-visit
-deviation, cross-fitted intervals; cohort rebuilt with blood-only lab items;
-MIMIC-IV 3.1; 8 662 training and 855 temporally held-out test patients; 1 254
-held-out visits, all horizons pooled; full report in
-[`results/mimic_patient_validation.md`](results/mimic_patient_validation.md)):
+**Result** (v0.19.2; injury-rate box 0.02–6×, cross-fitted intervals, cohort
+built with blood-only lab items; MIMIC-IV 3.1; 8 662 training and 855
+temporally held-out test patients; 1 254 held-out visits, all horizons pooled;
+full report in [`results/mimic_patient_validation.md`](results/mimic_patient_validation.md),
+ablations and noise-sensitivity runs in [`results/mimic_ablations.md`](results/mimic_ablations.md)):
 
-| Method | RMSE | MAE | 90 % coverage | CRPS | AUC, eGFR < 30 |
-|---|---|---|---|---|---|
-| Population parameters | 18.32 | 13.55 | — | — | — |
-| Last observed value | 16.05 | 11.10 | 87 % | 8.16 | 0.867 |
-| MLP ensemble (current app) | 16.63 | 12.25 | 62 % | 9.54 | 0.886 |
-| Least squares, rate only | 17.43 | 12.56 | — | — | — |
-| Mixed-model slope (empirical Bayes) | 20.53 | 14.20 | 73 % | 10.83 | 0.847 |
-| NPE, uniform prior | 17.33 | 12.06 | 70 % | 9.20 | 0.844 |
-| NPE, retrained on the learned prior | 16.69 | 11.64 | 70 % | 9.01 | 0.843 |
-| **NPE, learned prior + between-visit deviation** | 16.69 | 11.64 | 84 % | 8.68 | 0.853 |
-| **Hybrid (NPE + residual correction)** | 14.50 | **10.46** | **86 %** | **7.63** | **0.888** |
-| Gradient boosting (trained on MIMIC) | **14.48** | 10.51 | 85 % | 7.66 | 0.884 |
+| Method | RMSE | MAE | Bias | 90 % coverage | CRPS | AUC, eGFR < 30 |
+|---|---|---|---|---|---|---|
+| Population parameters | 18.32 | 13.55 | +2.32 | — | — | — |
+| Last observed value | 16.05 | 11.10 | +3.70 | 87 % | 8.16 | 0.867 |
+| MLP ensemble (current app) | 16.63 | 12.25 | +1.08 | 62 % | 9.54 | 0.886 |
+| Mixed-model slope (empirical Bayes) | 20.53 | 14.20 | −1.45 | 73 % | 10.83 | 0.847 |
+| Covariate mixed model (Gregorich 2023 style) | 16.64 | 11.67 | −0.69 | 86 % | 8.71 | 0.876 |
+| NPE, learned prior + deviation (v0.19.1 reference) | 16.69 | 11.64 | −1.09 | 84 % | 8.68 | 0.853 |
+| NPE, `q` pooled + deviation | 15.92 | 11.22 | −0.69 | 84 % | 8.38 | 0.866 |
+| **NPE, `q` pooled + deviation with level-dependent drift** | 15.69 | 11.14 | −0.42 | 85 % | 8.27 | 0.863 |
+| **Hybrid (NPE + residual correction)** | 14.50 | **10.46** | +1.78 | **86 %** | **7.62** | 0.883 |
+| Gradient boosting (trained on MIMIC) | **14.48** | 10.51 | +1.74 | 85 % | 7.67 | **0.884** |
 
 ![MIMIC-IV patient-level validation](results/mimic_patient_validation.png)
 
-- The **mechanistic reference** (NPE on the learned prior with the between-visit
-  deviation), which learns only a noise model, a deviation model and a
-  population prior from MIMIC, beats the population model (bootstrap ΔRMSE
-  +0.36 to +2.88 for the population model), the uniform-prior NPE, the per-patient
-  OLS and Theil–Sen slopes and the empirical-Bayes random slope. It is
-  statistically tied with last observed value (−1.47 to +0.20), one-parameter
-  least squares (−0.22 to +1.71) and the MLP ensemble (−1.08 to +0.95), and stays
-  behind gradient boosting trained on the same hospital (+1.43 to +3.04).
+- **Inferring `q` per patient hurts.** Replacing each patient's `q` by the
+  population mean lowers RMSE against the v0.19.1 reference (bootstrap ΔRMSE
+  −1.32 to −0.36, ΔCRPS −0.55 to −0.11), and does so in every run: with K = 1,
+  with the v0.17 noise scale and with Gaussian noise
+  ([`results/mimic_ablations.md`](results/mimic_ablations.md)). A 2-year window
+  barely constrains `q` (contraction 0.25 under the learned prior), so its
+  posterior adds variance, not information. The principled version, a network
+  retrained under the learned prior with `q` collapsed onto its mean (1.96), does
+  as well (ΔRMSE −1.21 to −0.40).
+- **The mechanistic forecast over-predicts decline at low eGFR and
+  under-predicts it at high eGFR.** At 3 years the bias of the `q`-fixed
+  forecast is −4 to −10 between 30 and 60 and +10 above 90; gradient boosting
+  shows no such pattern. The drift learned on the training patients is
+  +1.2 mL/min/1.73 m² per year at a last eGFR of 30, +0.4 at 60 and −0.7 at 105.
+  With it the **mechanistic reference** (`q` pooled + drift) beats the v0.19.1
+  reference (ΔRMSE −1.47 to −0.61, ΔCRPS −0.60 to −0.22), with bias −0.42 and
+  85 % coverage, and it remains behind gradient boosting (ΔRMSE +0.62 to +1.82).
+  The drift says the hazard is too steep at moderate eGFR and too flat above
+  90 (where part of the high values reflect low muscle mass or hyperfiltration);
+  re-shaping the hazard itself is the next step.
+- **Against the published comparator.** The covariate mixed model ties with the
+  v0.19.1 reference (ΔRMSE −0.76 to +0.65). In Gregorich's metrics the
+  mechanistic reference reaches R² 0.76 / 0.47 / 0.48 at 1 / 3 / 5 years
+  (covariate mixed model 0.75 / 0.38 / 0.30, gradient boosting 0.78 / 0.59 /
+  0.52), calibration slopes 0.93 / 0.77 / 0.76 and C 0.85 / 0.76 / 0.74.
+  Gregorich et al. report R² 0.70 → 0.58 and C 0.83 → 0.79 from year 2 to 5 in
+  their external validation, from one baseline eGFR in a research cohort; MIMIC
+  is noisier hospital data, so the numbers are not directly comparable.
+- Forcing K = 1 changes little (`q` pooled + drift: RMSE 15.43, CRPS 8.11 vs
+  15.69 and 8.27 with the K = 3 chosen by held-out likelihood).
 - **The over-predicted decline of v0.17 is mostly gone.** With the box widened
   to 0.02× the bias is −0.85 at 1 year, −1.77 at 3 years and +1.33 at 5 years
   (v0.17: −1.5 and −3.3).
@@ -401,7 +433,8 @@ held-out visits, all horizons pooled; full report in
 - **`q` is essentially unidentifiable from routine data** (R² ≈ 0.0) — and no
   assay fixes that, cystatin C included. Almost all of the benefit comes from
   inferring the patient's **injury rate**, which *is* recovered well. Treat a
-  reported `q` as indicative only.
+  reported `q` as indicative only On MIMIC-IV, pooling `q` at the population
+  mean forecasts better than inferring it per patient (v0.19.2).
 
 ### What to measure (you do not need cystatin C)
 
@@ -741,7 +774,7 @@ nephroq/
 │   ├── dynamics_regimes.py     # when eGFR decline accelerates (derivation + regime map)
 │   ├── make_synthetic_cohort.py # public synthetic cohort in the MIMIC loader format (CI)
 │   ├── population_prior.py     # empirical-Bayes population prior over the NPE draws
-│   ├── validate_mimic_patients.py # patient-level validation on MIMIC-IV (10 methods)
+│   ├── validate_mimic_patients.py # patient-level validation on MIMIC-IV (16 methods)
 │   ├── patient_state.py        # longitudinal PatientState / Visit (with provenance)
 │   ├── clinical_data.py        # load CSV/TSV → PatientState; missingness, quality flags
 │   ├── digital_twin.py         # continuous update: forecast → observe → re-personalize
@@ -809,7 +842,7 @@ the uncertainty band now decomposes five sources into a genuine predictive inter
 
 NephroQ is at **TRL 4** — components validated in a controlled setting: the
 integrated system runs, is calibrated on MIMIC-IV, passes a falsifiable in-silico
-trial replication, and is covered by 205 tests. It is **not** TRL 5: that requires
+trial replication, and is covered by 207 tests. It is **not** TRL 5: that requires
 validation on real data from the target population, which is exactly what the
 pending CRIC individual-level data (and, later, an IMSS-like cohort) would provide.
 Every calibration ships with a `research use — not prospectively validated` label.

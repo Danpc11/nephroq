@@ -2,6 +2,32 @@
 
 Notable fixes and changes to NephroQ, driven by several rounds of detailed code review. For currently open limitations, see the **Limitations** section of the [README](../README.md).
 
+## Round 33 — `q` pooled, level-dependent drift, published comparator (v0.19.2)
+
+- **Ablations on MIMIC-IV.** Replacing each patient's `q` by the learned prior's mean lowers
+  pooled RMSE against the v0.19.1 mechanistic reference (bootstrap ΔRMSE −1.32 to −0.36,
+  ΔCRPS −0.55 to −0.11) in every run: K = 3 or forced K = 1 (`--prior-k`), learned Student-t
+  noise, the v0.17 noise scale and Gaussian noise (`results/mimic_ablations.md`). A 2-year
+  window barely constrains `q`; its posterior adds variance, not information.
+- **`q`-pooled network** (`collapse_q`): the stage-2 network retrained under the learned prior
+  with `q` collapsed onto its population mean (Beta with a + b = 4000, SD ≈ 0.02), with its own
+  between-visit deviation. ΔRMSE −1.21 to −0.40 against the v0.19.1 reference.
+- **Level-dependent drift of the between-visit deviation** (`fit_deviation(drift=True)`): mean
+  Δt·(c0 + c1·(e − 60)/30 + c2·max(e − 90, 0)/10) on the last observed eGFR e, fitted jointly
+  with the variance on the training patients' held-out visits. On MIMIC: +1.2 mL/min/1.73 m²
+  per year at e = 30, +0.4 at 60, −0.7 at 105, i.e. the hazard is too steep at moderate eGFR
+  and too flat above 90. **`q` pooled + drift is the new mechanistic reference**: ΔRMSE −1.47
+  to −0.61 and ΔCRPS −0.60 to −0.22 against v0.19.1, bias −0.42, 85 % coverage; still behind
+  gradient boosting (ΔRMSE +0.62 to +1.82).
+- **Covariate mixed model in the style of Gregorich et al. 2023** (`fit_lmm_cov`): age, sex,
+  HbA1c, log2 UACR and systolic pressure (no mean arterial pressure in MIMIC) with their time
+  interactions, random intercept and slope, REML on the training windows, BLUP from the whole
+  window. It ties with the v0.19.1 reference (ΔRMSE −0.76 to +0.65). The report adds Gregorich's
+  metrics by horizon (R², calibration slope, concordance C); the mechanistic reference reaches
+  R² 0.76 / 0.47 / 0.48 at 1 / 3 / 5 years vs 0.75 / 0.38 / 0.30 for the covariate model.
+- Age and sex are carried into the patient records (training-median imputation; constant
+  covariates are dropped from the mixed-model design). Tests: drift recovery, collapsed prior.
+
 ## Round 32 — v0.19 results recorded; benchmark re-run on the wide box (v0.19.1)
 
 - **MIMIC-IV patient-level validation re-run with v0.19.0** (box 0.02–6×, between-visit

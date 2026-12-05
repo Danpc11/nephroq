@@ -181,3 +181,28 @@ def test_prior_density_is_minus_infinity_outside_its_support_and_integrates_to_o
     trap = getattr(np, "trapezoid", None) or np.trapz
     mass = trap(trap(np.exp(pr.logpdf(Q, S)), s, axis=1), q)
     assert mass == pytest.approx(1.0, abs=5e-3)
+
+
+def test_deviation_drift_recovers_a_known_level_dependent_mean():
+    rng = np.random.default_rng(1)
+    c = np.array([-0.8, 0.6, -1.5])
+    fc = []
+    for _ in range(3000):
+        el = rng.uniform(25, 110)
+        dt = rng.uniform(0.5, 5.0, 2)
+        lat = np.full((50, 2), el)
+        y = el + dt * (vm.drift_features(np.full(2, el)) @ c) + rng.normal(0, 3.0, 2)
+        fc.append(dict(tf=dt, lat=lat, y=y, dt=dt, elast=np.full(2, el)))
+    dev = vm.fit_deviation(fc, (2.0, None), seed=0, drift=True)
+    assert np.allclose(dev["drift"], c, atol=0.15)
+    assert np.allclose(vm.deviation_mean(dev, np.array([2.0]), 60.0), 2 * dev["drift"][0])
+
+
+def test_collapsed_prior_keeps_the_mean_q_and_the_rate_distribution():
+    import population_prior as popprior
+    pr = popprior.PopulationPrior(np.array([0.4, 0.6]), np.array([[3.0, 2.0], [2.0, 5.0]]),
+                                  np.array([[-0.5, 0.4], [0.8, 0.3]]), extra=dict(K=2))
+    cq = vm.collapse_q(pr)
+    rows = cq.summary()
+    assert all(abs(r["q_mean"] - vm.prior_mean_q(pr)) < 1e-9 and r["q_sd"] < 0.05 for r in rows)
+    assert np.allclose(cq.s_mu_sd, pr.s_mu_sd) and np.allclose(cq.weights, pr.weights)

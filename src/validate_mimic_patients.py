@@ -42,11 +42,20 @@ the MIMIC-IV cohort built by mimic_loader.py:
         NPE + deviation stage-2 posterior predictive plus a between-visit
                         deviation whose variance grows with the time since the
                         last observation, fitted on the training patients'
-                        held-out visits     <- mechanistic reference
+                        held-out visits     (v0.19.1 reference)
+        NPE, q fixed    ablation: stage-2 draws with q replaced by the prior mean
+        NPE, q pooled   network trained under the learned prior with q collapsed
+                        onto its population mean, plus its own deviation
+        q pooled +      the same with a deviation mean that grows with the time
+          drift         since the last visit and depends on the last eGFR
+                        (3 coefficients)        <- mechanistic reference (v0.19.2)
         Hybrid          stage-2 forecast + learned residual correction
         OLS slope       per-patient straight line through the early window
         Theil-Sen       robust per-patient slope (median of pairwise slopes)
         LMM-EB slope    empirical-Bayes random-slope model
+        Covariate LMM   Gregorich et al. 2023-style mixed model: age, sex, HbA1c,
+                        log2 UACR, systolic pressure and their interactions with
+                        time; random intercept and slope updated from the window
         GBM             gradient boosting from the early window to the future
      Predictive distributions of the NPE methods include the fitted measurement
      noise, because the targets are observations. The intervals of GBM and the
@@ -94,19 +103,24 @@ WINDOW_DAYS = 90
 HORIZONS = {"1y": (0.5, 2.0, 1.0), "3y": (2.0, 4.0, 3.0), "5y": (4.0, 6.5, 5.0)}
 LEVELS = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95])
 COV_RANGES = dict(a1c=(5.5, 12.0), uacr0=(5.0, 3000.0), sbp=(105.0, 185.0))
-METHODS = ["population", "last", "ols", "theil_sen", "lmm_eb", "ls_rate", "mlp", "npe",
-           "npe_eb", "npe_pop", "npe_dev", "hybrid", "gbm"]
+METHODS = ["population", "last", "ols", "theil_sen", "lmm_eb", "lmm_cov", "ls_rate", "mlp", "npe",
+           "npe_eb", "npe_pop", "npe_dev", "npe_dev_qfix", "npe_qpool", "npe_qpool_drift", "hybrid", "gbm"]
 REFERENCES = ["npe_dev", "gbm"]      # bootstrap differences are reported against these
-HIGHLIGHT = ("npe_dev", "hybrid")
+                                     # (npe_dev = the v0.19.1 mechanistic reference)
+HIGHLIGHT = ("npe_qpool_drift", "hybrid")
 LABELS = {"population": "Population parameters", "last": "Last observed value",
           "ls_rate": "Least squares, rate only",
           "mlp": "MLP ensemble (current app)", "npe": "NPE, uniform prior",
           "npe_eb": "NPE, reweighted to the learned prior",
           "npe_pop": "NPE, retrained on the learned prior",
           "npe_dev": "NPE, learned prior + between-visit deviation",
+          "npe_dev_qfix": "NPE + deviation, q fixed at the prior mean (ablation)",
           "hybrid": "Hybrid: NPE + learned residual correction",
           "ols": "Per-patient OLS slope", "theil_sen": "Per-patient Theil-Sen slope",
           "lmm_eb": "Mixed-model slope (empirical Bayes)",
+          "lmm_cov": "Covariate mixed model (Gregorich 2023 style)",
+          "npe_qpool": "NPE, q pooled at the population mean + deviation",
+          "npe_qpool_drift": "NPE, q pooled + deviation with level-dependent drift",
           "gbm": "Gradient boosting (trained on MIMIC)"}
 N_PRED_DRAWS = 1000                  # predictive draws per test patient
 NOISE_DF_MIN = 2.5                   # lower limit of the fitted Student-t degrees of freedom
@@ -216,6 +230,10 @@ def build_patients(cohort, early_years=EARLY_YEARS, window_days=WINDOW_DAYS,
             reasons[str(pid)] = "no_future"
             continue
         cov = {k: _baseline_covariate(g_early, *cols) for k, cols in COVARIATES.items()}
+        cov["age"] = (float(g_early.age_at_index.iloc[0]) if "age_at_index" in g_early
+                      and np.isfinite(g_early.age_at_index.iloc[0]) else np.nan)
+        sx = str(g_early.sex.iloc[0]).upper() if "sex" in g_early else ""
+        cov["female"] = 1.0 if sx.startswith("F") else 0.0 if sx.startswith("M") else np.nan
         out.append(dict(pid=str(pid), t=te, e=ee, future=picks, **cov))
         reasons[str(pid)] = "included"
     return out, excl
@@ -235,6 +253,14 @@ def impute_covariates(train, test):
                 p[k] = med[k]
                 n_imp[k] += 1
             p[k] = float(np.clip(p[k], lo, hi))
+    # demographics (covariate mixed model only): training median age, training share female
+    for k, f in (("age", np.median), ("female", np.mean)):
+        vals = np.array([p.get(k, np.nan) for p in train], float)
+        vals = vals[np.isfinite(vals)]
+        fill = float(f(vals)) if len(vals) else (60.0 if k == "age" else 0.5)
+        for p in train + test:
+            if not np.isfinite(p.get(k, np.nan)):
+                p[k] = fill
     return med, n_imp
 
 
@@ -335,6 +361,26 @@ def fit_population_prior(train, net, n_draws=300, seed=0, ks=(1, 2, 3), n_boot=3
     return prior
 
 
+def prior_mean_q(prior):
+    """Mean q of the learned population prior (weights times component means)."""
+    rows = prior.summary()
+    return float(sum(r["weight"] * r["q_mean"] for r in rows))
+
+
+def collapse_q(prior, concentration=4000.0):
+    """The learned prior with q collapsed onto its population mean (Beta with a
+    very large a + b in every component, SD ~0.02); the injury-rate part is kept.
+    The per-patient q is barely identified from a 2-year window (contraction
+    ~0.25), and the ablation that fixes it at the prior mean forecasts better, so
+    the network trained under this prior infers the injury rate given the
+    population q instead of averaging over feedback regimes."""
+    qbar = prior_mean_q(prior)
+    u = (qbar - popprior.Q_LO) / (popprior.Q_HI - popprior.Q_LO)
+    q_ab = np.tile([u * concentration, (1 - u) * concentration], (len(prior.weights), 1))
+    return popprior.PopulationPrior(prior.weights.copy(), q_ab, prior.s_mu_sd.copy(),
+                                    extra=dict(K=prior.extra.get("K"), q_pooled=qbar))
+
+
 def prior_marginal_sd(prior=None, n=200_000, seed=0):
     """SD of q and of log injury rate under the uniform box (prior=None) or a
     learned prior; the denominators of posterior contraction."""
@@ -367,6 +413,65 @@ def fit_lmm_eb(train):
     w = 1.0 / (se_pool + tau2)
     mu = float(np.sum(w * bs) / np.sum(w))
     return dict(mu=mu, tau2=tau2, sigma2=sigma2)
+
+
+COV_LMM = ("age", "female", "a1c", "log2_uacr", "sbp")
+
+
+def _lmm_cov_raw(p):
+    return dict(age=p["age"], female=p["female"], a1c=p["a1c"],
+                log2_uacr=np.log2(p["uacr0"]), sbp=p["sbp"])
+
+
+def _lmm_cov_x(p, centre):
+    v = _lmm_cov_raw(p)
+    return np.array([v[k] - c for k, c in centre.items()])
+
+
+def _lmm_cov_design(x, t):
+    """Fixed effects: intercept, covariates, time and covariate x time."""
+    t = np.asarray(t, float)[:, None]
+    return np.hstack([np.ones_like(t), np.repeat(x[None], len(t), 0), t, t * x[None]])
+
+
+def fit_lmm_cov(train):
+    """Linear mixed model in the style of Gregorich et al. 2023 (JAMA Netw Open):
+    random intercept and slope, baseline covariates and their interactions with
+    time, fitted by REML on the training patients' observed windows. Mean
+    arterial pressure is not available; systolic pressure stands in. New
+    patients' random effects are updated (BLUP) from their whole observed window."""
+    import warnings
+    from statsmodels.regression.mixed_linear_model import MixedLM
+    raw = {k: np.array([_lmm_cov_raw(p)[k] for p in train], float) for k in COV_LMM}
+    # covariates without variation in the training patients are dropped (singular design)
+    centre = {k: float(v.mean()) for k, v in raw.items() if np.std(v) > 1e-9}
+    X, Z, y, g = [], [], [], []
+    for i, p in enumerate(train):
+        X.append(_lmm_cov_design(_lmm_cov_x(p, centre), p["t"]))
+        Z.append(np.column_stack([np.ones_like(p["t"]), p["t"]]))
+        y.append(p["e"]); g.append(np.full(len(p["t"]), i))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        res = MixedLM(np.concatenate(y), np.vstack(X), np.concatenate(g),
+                      exog_re=np.vstack(Z)).fit(reml=True, method=["lbfgs", "powell"])
+    return dict(beta=np.asarray(res.fe_params, float), D=np.asarray(res.cov_re, float),
+                sigma2=float(res.scale), centre=centre)
+
+
+def predict_lmm_cov(m, p, tf):
+    """BLUP forecast and predictive SD (random-effect uncertainty + residual)."""
+    x = _lmm_cov_x(p, m["centre"])
+    X = _lmm_cov_design(x, p["t"])
+    Z = np.column_stack([np.ones_like(p["t"]), p["t"]])
+    V = Z @ m["D"] @ Z.T + m["sigma2"] * np.eye(len(p["t"]))
+    G = m["D"] @ Z.T @ np.linalg.inv(V)
+    b = G @ (p["e"] - X @ m["beta"])
+    Vb = m["D"] - G @ Z @ m["D"]
+    Xf = _lmm_cov_design(x, tf)
+    Zf = np.column_stack([np.ones_like(tf), tf])
+    mu = Xf @ m["beta"] + Zf @ b
+    var = np.einsum("ij,jk,ik->i", Zf, Vb, Zf) + m["sigma2"]
+    return mu, np.sqrt(var)
 
 
 def fit_persistence(train):
@@ -452,8 +557,24 @@ def train_forecasts(train, net, n_draws=200):
         tf = np.array([p["future"][k][0] for k in keys])
         _, lat = _mechanistic_forecast(net, p, tf, n_draws, 20_000 + i)
         fc.append(dict(tf=tf, lat=lat.astype(np.float32),
-                       y=np.array([p["future"][k][1] for k in keys]), dt=tf - p["t"][-1]))
+                       y=np.array([p["future"][k][1] for k in keys]), dt=tf - p["t"][-1],
+                       elast=np.full(len(tf), p["e"][-1])))
     return fc
+
+
+def drift_features(elast):
+    """Level basis of the deviation's drift: 1, (e - 60)/30, max(e - 90, 0)/10."""
+    e = np.asarray(elast, float)
+    return np.stack([np.ones_like(e), (e - 60.0) / 30.0, np.maximum(e - 90.0, 0.0) / 10.0], -1)
+
+
+def deviation_mean(dev, dt, elast):
+    """Mean of the between-visit deviation: dt * (c . drift_features(last eGFR));
+    zero for a deviation fitted without drift."""
+    c = dev.get("drift")
+    if c is None:
+        return np.zeros(np.shape(dt))
+    return np.asarray(dt, float) * (drift_features(np.broadcast_to(elast, np.shape(dt))) @ np.asarray(c))
 
 
 def deviation_var(dev, dt):
@@ -462,7 +583,7 @@ def deviation_var(dev, dt):
     return dev["v0"] + dev["v1"] * np.asarray(dt, float)
 
 
-def fit_deviation(fc, noise, n_mix=200, seed=0):
+def fit_deviation(fc, noise, n_mix=200, seed=0, drift=False):
     """
     Explicit between-visit deviation (audit P1.6). Short-interval pairs measure
     assay and day-to-day variation; over years the observed eGFR also wanders
@@ -476,6 +597,12 @@ def fit_deviation(fc, noise, n_mix=200, seed=0):
     maximum likelihood on the training patients' held-out visits, using the
     stage-2 latent draws and the Student-t noise written as a scale mixture of
     normals (Rao-Blackwellized Monte Carlo, smooth in v0 and v1).
+
+    With drift=True the deviation also has a mean that grows with dt and depends
+    piecewise-linearly on the last observed eGFR (drift_features): it absorbs the
+    level-dependent bias of the mechanistic forecast on MIMIC (too much decline at
+    eGFR 30-60, too little above 90, where part of the high values regress) with
+    three interpretable coefficients instead of a black-box correction.
     """
     from scipy import optimize
     scale, df = noise
@@ -489,24 +616,33 @@ def fit_deviation(fc, noise, n_mix=200, seed=0):
         meas = np.full(J, scale ** 2)
     else:
         meas = scale ** 2 / rng.gamma(df / 2.0, 2.0 / df, J)           # t as N(0, s^2/lambda)
-    r2 = (y[:, None] - lat) ** 2
+    F = (dt[:, None] * drift_features(np.concatenate([f["elast"] for f in fc]))
+         if drift else np.zeros((len(y), 0)))
+    resid0 = y[:, None] - lat
 
     def nll(x):
         v = np.exp(x[0]) + np.exp(x[1]) * dt
+        r2 = (resid0 - (F @ np.asarray(x[2:]))[:, None]) ** 2
         var = meas[None, :] + v[:, None]
         ll = special.logsumexp(-0.5 * r2 / var - 0.5 * np.log(2 * np.pi * var), axis=1) - np.log(J)
         return -float(np.sum(ll))
 
+    nc = F.shape[1]
     best = None
     for x0 in ([np.log(4.0), np.log(4.0)], [np.log(25.0), np.log(10.0)], [np.log(1.0), np.log(40.0)]):
-        res = optimize.minimize(nll, x0, method="Nelder-Mead",
-                                options=dict(xatol=1e-3, fatol=1e-3, maxiter=400))
+        x0 = list(x0) + [0.0] * nc
+        res = optimize.minimize(nll, x0, method="Nelder-Mead" if nc == 0 else "Powell",
+                                options=dict(xtol=1e-3, ftol=1e-6, maxiter=4000) if nc
+                                else dict(xatol=1e-3, fatol=1e-3, maxiter=400))
         if best is None or res.fun < best.fun:
             best = res
     v0, v1 = float(np.exp(best.x[0])), float(np.exp(best.x[1]))
-    nll0 = nll([np.log(1e-6), np.log(1e-6)])
-    return dict(v0=v0, v1=v1, n_visits=int(len(y)),
-                loglik_gain_per_visit=float((nll0 - best.fun) / len(y)))
+    nll0 = nll([np.log(1e-6), np.log(1e-6)] + [0.0] * nc)
+    out = dict(v0=v0, v1=v1, n_visits=int(len(y)),
+               loglik_gain_per_visit=float((nll0 - best.fun) / len(y)))
+    if drift:
+        out["drift"] = [float(c) for c in best.x[2:]]
+    return out
 
 
 def _hybrid_features(p, t_f, mu, sd):
@@ -537,7 +673,7 @@ def _posterior_shape(post, sd_ref):
 
 
 def predict_patient(p, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist, prior_sd,
-                    n_draws=N_PRED_DRAWS, seed=0):
+                    n_draws=N_PRED_DRAWS, seed=0, lmm_cov=None, dev_qpool=None, dev_drift=None):
     """Returns (keys, tf, {method: dict(mu, sd|None, draws|None)}, diagnostics)."""
     keys = sorted(p["future"])
     tf = np.array([p["future"][k][0] for k in keys])
@@ -582,6 +718,27 @@ def predict_patient(p, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist, 
     dvar = deviation_var(dev, tf - t[-1])
     out["npe_dev"] = dict(mu=mu2, sd=None,
                           draws=noisy(lat2) + rng.standard_normal(lat2.shape) * np.sqrt(dvar)[None, :])
+    # Ablation: the stage-2 draws with q replaced by the learned prior's mean q.
+    post_q = post2.copy()
+    post_q[:, 0] = prior_mean_q(prior)
+    lat_q = npe.predictive(post_q, p["a1c"], p["uacr0"], p["sbp"], tf)
+    out["npe_dev_qfix"] = dict(mu=lat_q.mean(0), sd=None,
+                               draws=noisy(lat_q) + rng.standard_normal(lat_q.shape) * np.sqrt(dvar)[None, :])
+
+    if "qpool" in nets:
+        _, lat3 = _mechanistic_forecast(nets["qpool"], p, tf, n_draws, seed)
+        dv3 = deviation_var(dev_qpool if dev_qpool is not None else dev, tf - t[-1])
+        out["npe_qpool"] = dict(mu=lat3.mean(0), sd=None,
+                                draws=noisy(lat3) + rng.standard_normal(lat3.shape) * np.sqrt(dv3)[None, :])
+        if dev_drift is not None:
+            dm = deviation_mean(dev_drift, tf - t[-1], e[-1])
+            dvd = deviation_var(dev_drift, tf - t[-1])
+            out["npe_qpool_drift"] = dict(
+                mu=lat3.mean(0) + dm, sd=None,
+                draws=noisy(lat3) + dm[None, :] + rng.standard_normal(lat3.shape) * np.sqrt(dvd)[None, :])
+    if lmm_cov is not None:
+        mc, sc = predict_lmm_cov(lmm_cov, p, tf)
+        out["lmm_cov"] = dict(mu=mc, sd=sc, draws=None)
 
     Xh = np.array([_hybrid_features(p, tf[j], mu2[j], sd2[j]) for j in range(len(tf))])
     hm, hs = _gbm_mu_sd(hybrid, Xh)
@@ -621,17 +778,21 @@ def _crps_draws(x, y):
 
 
 def score_rows(test, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist, prior_sd,
-               verbose=True):
+               verbose=True, lmm_cov=None, dev_qpool=None, dev_drift=None):
     """One row per (patient, horizon, method), and one diagnostics row per patient."""
     rows, diags = [], []
     for i, p in enumerate(test):
         keys, tf, pred, diag = predict_patient(p, nets, mlp, lmm, gbm, hybrid, prior, noise,
-                                               dev, persist, prior_sd, seed=i)
+                                               dev, persist, prior_sd, seed=i,
+                                               lmm_cov=lmm_cov, dev_qpool=dev_qpool,
+                                               dev_drift=dev_drift)
         diags.append({f"{st}_{k}": v for st, d in diag.items() for k, v in d.items()})
         e_end = p["e"][-1]
         for j, h in enumerate(keys):
             y = p["future"][h][1]
             for m in METHODS:
+                if m not in pred:
+                    continue
                 d = pred[m]
                 r = dict(pid=p["pid"], horizon=h, method=m, y=y, mu=float(d["mu"][j]),
                          at_risk=bool(e_end >= 30.0), event=bool(y < 30.0),
@@ -691,6 +852,14 @@ def summarize(df, n_boot=1000, seed=0):
                    mae=float(np.mean(np.abs(err))), bias=float(np.mean(err)))
         res["cov90"] = float(d["hit_0.9"].mean()) if "hit_0.9" in d and d["hit_0.9"].notna().all() else np.nan
         res["crps"] = float(d.crps.mean()) if "crps" in d and d.crps.notna().all() else np.nan
+        # the metrics Gregorich et al. 2023 report, for comparability
+        yy, mm = d.y.to_numpy(float), d.mu.to_numpy(float)
+        if len(yy) > 2 and np.var(mm) > 0:
+            res["r2"] = float(1 - np.sum((yy - mm) ** 2) / np.sum((yy - yy.mean()) ** 2))
+            res["cal_slope"] = float(np.polyfit(mm, yy, 1)[0])
+            res["cstat"] = float((stats.kendalltau(mm, yy)[0] + 1) / 2)
+        else:
+            res["r2"] = res["cal_slope"] = res["cstat"] = np.nan
         return res
 
     methods = [m for m in METHODS if m in set(df.method)]
@@ -901,6 +1070,30 @@ def report(tables, ev, ci, meta):
                  f"{np.sqrt(dv['v0'] + dv['v1']):.1f} at 1 year and "
                  f"{np.sqrt(dv['v0'] + 3 * dv['v1']):.1f} at 3 years; log-likelihood gain "
                  f"{dv['loglik_gain_per_visit']:.2f} per visit over measurement noise alone.\n")
+    if meta.get("q_pooled") is not None:
+        d3 = meta.get("deviation_qpool") or {}
+        L.append(f"q-pooled network: trained under the learned prior with q collapsed onto its "
+                 f"population mean ({meta['q_pooled']:.2f}); its own between-visit deviation, "
+                 f"fitted the same way: variance {d3.get('v0', np.nan):.1f} + "
+                 f"{d3.get('v1', np.nan):.1f} × years.\n")
+        dd = meta.get("deviation_drift")
+        if dd:
+            c = dd["drift"]
+            L.append(f"Level-dependent drift of the deviation (q-pooled network, training patients): "
+                     f"mean = years since the last visit × ({c[0]:+.2f} {c[1]:+.2f} × (last eGFR − 60)/30 "
+                     f"{c[2]:+.2f} × max(last eGFR − 90, 0)/10) mL/min/1.73 m² per year, i.e. "
+                     + ", ".join(f"{e:g}: {float(drift_features(e) @ np.array(c)):+.2f}"
+                                 for e in (30, 45, 60, 75, 90, 105))
+                     + f" per year at those last eGFR values; variance {dd['v0']:.1f} + "
+                     f"{dd['v1']:.1f} × years; log-likelihood gain {dd['loglik_gain_per_visit']:.2f} "
+                     f"per visit over measurement noise alone.\n")
+    lc = meta.get("lmm_cov")
+    if lc:
+        cv = lc.get("covariates", list(COV_LMM))
+        names = ["intercept"] + cv + ["time"] + [f"{k} × time" for k in cv]
+        L.append("Covariate mixed model (training patients, covariates centred): "
+                 + ", ".join(f"{n} {b:+.3f}" for n, b in zip(names, lc["beta"]))
+                 + f"; random-effect covariance {lc['D']}; residual variance {lc['sigma2']}.\n")
     for h in list(HORIZONS) + ["all"]:
         title = "All horizons pooled" if h == "all" else f"Horizon {h} after the last observed visit"
         n = next(iter(tables[h].values()))["n"]
@@ -913,6 +1106,22 @@ def report(tables, ev, ci, meta):
             name = f"**{LABELS[m]}**" if m in HIGHLIGHT else LABELS[m]
             L.append(f"| {name} | {r['rmse']:.2f} | {r['mae']:.2f} | {r['bias']:+.2f} | {cov} | {crps} |")
         L.append("")
+    L.append("## Metrics as reported by Gregorich et al. 2023\n")
+    L.append("R² = 1 − SSE/SST of the point forecast over the held-out visits of the horizon; "
+             "calibration slope = slope of observed on predicted (1 = ideal); C = concordance "
+             "of predicted and observed eGFR, (Kendall τ + 1)/2. Their external validation "
+             "(DIACORE, type 2 diabetes, one baseline eGFR): R² 0.70 → 0.58 and C 0.83 → 0.79 "
+             "from year 2 to year 5, calibration slope 1.09–1.13.\n")
+    hs = list(HORIZONS)
+    L.append("| Method | " + " | ".join(f"R² {h}" for h in hs) + " | "
+             + " | ".join(f"Slope {h}" for h in hs) + " | " + " | ".join(f"C {h}" for h in hs) + " |")
+    L.append("|---|" + "---|" * (3 * len(hs)))
+    f2 = lambda v: "—" if not np.isfinite(v) else f"{v:.2f}"
+    for m in tables["all"]:
+        L.append(f"| {LABELS[m]} | " + " | ".join(f2(tables[h][m]["r2"]) for h in hs) + " | "
+                 + " | ".join(f2(tables[h][m]["cal_slope"]) for h in hs) + " | "
+                 + " | ".join(f2(tables[h][m]["cstat"]) for h in hs) + " |")
+    L.append("")
     for ref, rows in ci.items():
         L.append(f"## Differences versus {LABELS[ref]} (patient bootstrap, 95 % CI)\n")
         L.append("Method minus reference. Positive RMSE, MAE or CRPS = worse than the "
@@ -992,7 +1201,7 @@ def plot(df, tables, path):
     methods = [m for m in METHODS if m in set(df.method)]
     col = {"population": "#999999", "last": "#bdbdbd", "ls_rate": "#56B4E9", "mlp": "#D55E00",
            "npe": "#9ecae1", "npe_eb": "#6baed6", "npe_pop": "#4292c6", "npe_dev": "#0072B2",
-           "hybrid": "#000000", "ols": "#E69F00", "theil_sen": "#F0E442", "lmm_eb": "#CC79A7",
+           "npe_dev_qfix": "#08306b", "npe_qpool": "#41ab5d", "npe_qpool_drift": "#00441b", "lmm_cov": "#7a0177", "hybrid": "#000000", "ols": "#E69F00", "theil_sen": "#F0E442", "lmm_eb": "#CC79A7",
            "gbm": "#009E73"}
     fig, ax = plt.subplots(1, 2, figsize=(7.2, 2.6))
     hs = list(HORIZONS)
@@ -1021,7 +1230,7 @@ def plot(df, tables, path):
 
 def run(cohort, patients_csv=None, noise_model="t", noise_sd=8.7, mlp=None, seed=0,
         n_boot=1000, verbose=True, npe_kwargs=None, noise_fixed=None, prior_boot=30,
-        train_draws=200):
+        train_draws=200, prior_ks=(1, 2, 3)):
     """
     Full pipeline. `noise_model` = "t" learns a Student-t noise model from the
     training patients; "gaussian" uses `noise_sd`. `noise_fixed` = (scale, df)
@@ -1055,13 +1264,20 @@ def run(cohort, patients_csv=None, noise_model="t", noise_sd=8.7, mlp=None, seed
         print(f"Noise model: scale {scale}, df {df_} ({n_pairs} pairs)")
 
     stage1 = npe.load_or_train(noise_sd=scale, noise_df=df_, verbose=verbose, **npe_kwargs)
-    prior = fit_population_prior(train, stage1, seed=seed, n_boot=prior_boot, verbose=verbose)
+    prior = fit_population_prior(train, stage1, seed=seed, ks=tuple(prior_ks), n_boot=prior_boot,
+                                 verbose=verbose)
     stage2 = npe.load_or_train(noise_sd=scale, noise_df=df_, prior=prior, verbose=verbose,
                                **npe_kwargs)
-    nets = dict(stage1=stage1, stage2=stage2)
+    qprior = collapse_q(prior)
+    qpool = npe.load_or_train(noise_sd=scale, noise_df=df_, prior=qprior, verbose=verbose,
+                              **npe_kwargs)
+    nets = dict(stage1=stage1, stage2=stage2, qpool=qpool)
     if mlp is None:
         mlp = pz.get_estimator()
     lmm = fit_lmm_eb(train)
+    if verbose:
+        print("Fitting the covariate mixed model (Gregorich 2023 style)...")
+    lmm_cov = fit_lmm_cov(train)
     persist = fit_persistence(train)
     gbm = fit_gbm(train, seed=seed)
     if verbose:
@@ -1072,17 +1288,30 @@ def run(cohort, patients_csv=None, noise_model="t", noise_sd=8.7, mlp=None, seed
         print(f"Between-visit deviation: v0 {dev['v0']:.1f}, v1 {dev['v1']:.1f} per year")
         print("Fitting the hybrid residual model on the training patients...")
     hybrid = fit_hybrid(train, fc, seed=seed)
+    if verbose:
+        print("q-pooled forecasts at the training patients' held-out visits...")
+    fc3 = train_forecasts(train, qpool, n_draws=train_draws)
+    dev_qpool = fit_deviation(fc3, noise, seed=seed)
+    dev_drift = fit_deviation(fc3, noise, seed=seed, drift=True)
+    if verbose:
+        print(f"q-pooled deviation: v0 {dev_qpool['v0']:.1f}, v1 {dev_qpool['v1']:.1f}; with drift "
+              f"{dev_drift['drift']} (v0 {dev_drift['v0']:.1f}, v1 {dev_drift['v1']:.1f})")
     prior_sd = dict(uniform=prior_marginal_sd(None), learned=prior_marginal_sd(prior))
 
     df, diag = score_rows(test, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist,
-                          prior_sd, verbose=verbose)
+                          prior_sd, verbose=verbose, lmm_cov=lmm_cov, dev_qpool=dev_qpool,
+                          dev_drift=dev_drift)
     tables, ev, ci = summarize(df, n_boot=n_boot, seed=seed)
     meta = dict(n_cohort=int(cohort.patient_id.nunique()), n_eligible=len(patients),
                 excl=excl, split=split, n_train=len(train), n_test=len(test),
                 cov_medians=cov_medians, n_imputed=n_imputed,
                 noise=dict(scale=scale, df=df_, sd=_noise_sd_equivalent(scale, df_),
                            n_pairs=n_pairs, fixed=noise_fixed is not None),
-                deviation=dev,
+                deviation=dev, deviation_qpool=dev_qpool, deviation_drift=dev_drift, q_pooled=qprior.extra["q_pooled"],
+                lmm_cov=dict(beta=[round(float(b), 3) for b in lmm_cov["beta"]],
+                             D=np.round(lmm_cov["D"], 2).tolist(),
+                             sigma2=round(lmm_cov["sigma2"], 2),
+                             covariates=list(lmm_cov["centre"])),
                 identifiability=identifiability_summary(diag),
                 prior=dict(K=prior.extra["K"], components=prior.summary(),
                            heldout={k: round(v, 3) for k, v in
@@ -1108,6 +1337,9 @@ if __name__ == "__main__":
     ap.add_argument("--prior-boot", type=int, default=30,
                     help="bootstrap refits for the mixture-stability check (0 = skip)")
     ap.add_argument("--n-boot", type=int, default=1000)
+    ap.add_argument("--prior-k", type=int, default=None, choices=[1, 2, 3],
+                    help="force the number of population-prior components (ablation; default: "
+                         "chosen among 1-3 by held-out likelihood)")
     ap.add_argument("--tag", default="",
                     help="suffix for the output files (e.g. _noise_v016 for a sensitivity run)")
     ap.add_argument("--out-dir", default=None,
@@ -1125,7 +1357,8 @@ if __name__ == "__main__":
         if a.quick else dict(n_boot=a.n_boot, prior_boot=a.prior_boot)
     fixed = (a.noise_scale, a.noise_df) if a.noise_scale is not None else None
     df, tables, ev, ci, meta = run(cohort, a.patients, a.noise_model, a.noise_sd,
-                                   noise_fixed=fixed, **kw)
+                                   noise_fixed=fixed,
+                                   prior_ks=(a.prior_k,) if a.prior_k else (1, 2, 3), **kw)
     base = f"mimic_patient_validation{a.tag}"
     df.to_csv(os.path.join(RESULTS, base + "_rows.csv"), index=False)  # never share
     text = report(tables, ev, ci, meta)
