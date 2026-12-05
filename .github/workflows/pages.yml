@@ -3,6 +3,10 @@ name: web app (GitHub Pages)
 # Publishes the Streamlit app as a static site that runs in the visitor's browser
 # (stlite / Pyodide): https://danpc11.github.io/nephroq/
 # One-time setup in the repository: Settings -> Pages -> Source: "GitHub Actions".
+# No actions/configure-pages step: it only reads the Pages settings (to give static
+# site generators a base URL, which this page does not need) and fails with
+# "Get Pages site failed / Not Found" whenever that read is refused, even with Pages
+# enabled. upload-pages-artifact + deploy-pages are all a plain static site needs.
 
 on:
   push:
@@ -54,7 +58,6 @@ jobs:
           mkdir -p _site/assets && cp assets/nephroq_logo.png _site/assets/
           cp LICENSE _site/
           touch _site/.nojekyll
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

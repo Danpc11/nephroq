@@ -2,6 +2,13 @@
 
 Notable fixes and changes to NephroQ, driven by several rounds of detailed code review. For currently open limitations, see the **Limitations** section of the [README](../README.md).
 
+## Round 36 — Pages workflow without configure-pages (v0.20.1)
+
+The first Pages run failed at `actions/configure-pages` ("Get Pages site failed ... Not
+Found") although Pages was enabled. That step only reads the Pages settings to hand a base
+URL to static site generators; this page does not need it. The workflow now goes straight
+from assembling the site to `upload-pages-artifact` and `deploy-pages`.
+
 ## Round 35 — in-browser web app on GitHub Pages; noncommercial license (v0.20.0)
 
 - **Web app on GitHub Pages** (https://danpc11.github.io/nephroq/). `web/index.html` mounts
