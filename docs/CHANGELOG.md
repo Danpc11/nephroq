@@ -2,6 +2,20 @@
 
 Notable fixes and changes to NephroQ, driven by several rounds of detailed code review. For currently open limitations, see the **Limitations** section of the [README](../README.md).
 
+## Round 34 — undeclared dependency broke the test suite (v0.19.3)
+
+The covariate mixed model added in v0.19.2 (`fit_lmm_cov`) imports statsmodels, which no
+requirements file declared. Machines that had it (the compute node) ran fine; a clean
+install (GitHub Actions) failed `test_pipeline_runs_and_reports_only_aggregates` with
+`ModuleNotFoundError`.
+
+- statsmodels is declared in `requirements-npe.txt` and in the `npe` extra, which CI installs.
+- Without statsmodels the comparator is skipped with a `RuntimeWarning` and the rest of the
+  validation runs unchanged (the scoring loop skips methods that were not fitted, and the
+  report omits the model's coefficients).
+- Tests: the pipeline test expects `lmm_cov` only when statsmodels is importable; a new test
+  checks the clean skip. The suite passes with and without statsmodels.
+
 ## Round 33 — `q` pooled, level-dependent drift, published comparator (v0.19.2)
 
 - **Ablations on MIMIC-IV.** Replacing each patient's `q` by the learned prior's mean lowers

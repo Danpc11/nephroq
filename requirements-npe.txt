@@ -1,5 +1,7 @@
-# Optional: amortized neural posterior (src/npe_posterior.py) and its benchmark.
+# Optional analysis stack: amortized neural posterior (src/npe_posterior.py), its
+# benchmark, and the covariate mixed-model comparator of the MIMIC-IV validation.
 # CPU wheels are enough:  pip install -r requirements-npe.txt \
 #     --extra-index-url https://download.pytorch.org/whl/cpu
 torch>=2.2
 zuko>=1.2
+statsmodels>=0.14

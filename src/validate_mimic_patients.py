@@ -439,9 +439,18 @@ def fit_lmm_cov(train):
     random intercept and slope, baseline covariates and their interactions with
     time, fitted by REML on the training patients' observed windows. Mean
     arterial pressure is not available; systolic pressure stands in. New
-    patients' random effects are updated (BLUP) from their whole observed window."""
+    patients' random effects are updated (BLUP) from their whole observed window.
+
+    Needs statsmodels (requirements-npe.txt, extra `npe`). Without it the method
+    is skipped with a warning and the rest of the validation runs unchanged."""
     import warnings
-    from statsmodels.regression.mixed_linear_model import MixedLM
+    try:
+        from statsmodels.regression.mixed_linear_model import MixedLM
+    except ImportError:
+        warnings.warn("statsmodels is not installed: the covariate mixed model "
+                      "(lmm_cov) is skipped. Install it with "
+                      "pip install -r requirements-npe.txt", RuntimeWarning)
+        return None
     raw = {k: np.array([_lmm_cov_raw(p)[k] for p in train], float) for k in COV_LMM}
     # covariates without variation in the training patients are dropped (singular design)
     centre = {k: float(v.mean()) for k, v in raw.items() if np.std(v) > 1e-9}
@@ -1308,10 +1317,11 @@ def run(cohort, patients_csv=None, noise_model="t", noise_sd=8.7, mlp=None, seed
                 noise=dict(scale=scale, df=df_, sd=_noise_sd_equivalent(scale, df_),
                            n_pairs=n_pairs, fixed=noise_fixed is not None),
                 deviation=dev, deviation_qpool=dev_qpool, deviation_drift=dev_drift, q_pooled=qprior.extra["q_pooled"],
-                lmm_cov=dict(beta=[round(float(b), 3) for b in lmm_cov["beta"]],
-                             D=np.round(lmm_cov["D"], 2).tolist(),
-                             sigma2=round(lmm_cov["sigma2"], 2),
-                             covariates=list(lmm_cov["centre"])),
+                lmm_cov=(None if lmm_cov is None else
+                         dict(beta=[round(float(b), 3) for b in lmm_cov["beta"]],
+                              D=np.round(lmm_cov["D"], 2).tolist(),
+                              sigma2=round(lmm_cov["sigma2"], 2),
+                              covariates=list(lmm_cov["centre"]))),
                 identifiability=identifiability_summary(diag),
                 prior=dict(K=prior.extra["K"], components=prior.summary(),
                            heldout={k: round(v, 3) for k, v in

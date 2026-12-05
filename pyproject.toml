@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nephroq"
-version = "0.19.2"
+version = "0.19.3"
 description = "A mechanistic digital twin for type 2 diabetes -> chronic kidney disease progression"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -26,8 +26,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Amortized neural posterior (src/npe_posterior.py) and its benchmark.
-npe = ["torch>=2.2", "zuko>=1.2"]
+# Amortized neural posterior (src/npe_posterior.py), its benchmark and the
+# covariate mixed-model comparator of the MIMIC-IV validation.
+npe = ["torch>=2.2", "zuko>=1.2", "statsmodels>=0.14"]
 
 [project.urls]
 Repository = "https://github.com/Danpc11/nephroq"

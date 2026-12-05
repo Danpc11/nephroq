@@ -49,8 +49,12 @@ def test_pipeline_runs_and_reports_only_aggregates(tmp_path):
                                       verbose=False,
                                       npe_kwargs=dict(n_train=3000, epochs=1, save=False))
     assert meta["split"].startswith("temporal")
-    assert set(df.method) == set(vm.METHODS)
-    for m in vm.METHODS:
+    import importlib.util
+    expected = set(vm.METHODS)
+    if importlib.util.find_spec("statsmodels") is None:   # optional comparator skipped
+        expected.discard("lmm_cov")
+    assert set(df.method) == expected
+    for m in expected:
         assert np.isfinite(tables["all"][m]["rmse"])
     assert 0.0 <= tables["all"]["npe_pop"]["cov90"] <= 1.0
     assert set(ci) == {"npe_dev", "gbm"}
@@ -206,3 +210,20 @@ def test_collapsed_prior_keeps_the_mean_q_and_the_rate_distribution():
     rows = cq.summary()
     assert all(abs(r["q_mean"] - vm.prior_mean_q(pr)) < 1e-9 and r["q_sd"] < 0.05 for r in rows)
     assert np.allclose(cq.s_mu_sd, pr.s_mu_sd) and np.allclose(cq.weights, pr.weights)
+
+
+def test_covariate_mixed_model_is_skipped_cleanly_without_statsmodels(monkeypatch):
+    """lmm_cov needs statsmodels; without it the validation warns and goes on."""
+    import builtins
+    real_import = builtins.__import__
+
+    def fake_import(name, *a, **k):
+        if name.startswith("statsmodels"):
+            raise ImportError("no statsmodels")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    cohort, _ = _synthetic_cohort()
+    patients, _ = vm.build_patients(cohort)
+    with pytest.warns(RuntimeWarning, match="statsmodels"):
+        assert vm.fit_lmm_cov(patients[:50]) is None
