@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <title>NephroQ · Type 2 diabetes → CKD (in-browser app)</title>
+    <meta name="description" content="NephroQ, a mechanistic digital twin of eGFR and albuminuria in type 2 diabetes. Research use only. Runs entirely in your browser." />
+    <link rel="icon" href="./assets/nephroq_logo.png" />
+    <!-- stlite: Streamlit on Pyodide (WebAssembly). Pinned so a new release cannot change the app silently. -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@stlite/browser@1.13.0/build/stlite.css" />
+    <style>
+      #nq-banner { font-family: system-ui, sans-serif; font-size: 13px; line-height: 1.45;
+                   background: #f4f7fb; border-bottom: 1px solid #d9e2ec; padding: 8px 16px; color: #243b53; }
+      #nq-banner a { color: #0b69a3; }
+    </style>
+  </head>
+  <body>
+    <div id="nq-banner">
+      <strong>NephroQ</strong> — research use only, not a medical device.
+      The app runs entirely in your browser: nothing you type is sent to a server.
+      The first visit downloads Python and its libraries (about 30–60 s); later visits are faster.
+      Personalising from a measurement history trains a small estimator the first time (up to 1–2 min).
+      · <a href="https://github.com/Danpc11/nephroq">Code and documentation</a>
+      · Free for academic and other noncommercial use (<a href="https://github.com/Danpc11/nephroq/blob/main/LICENSE">PolyForm Noncommercial 1.0.0</a>);
+      commercial use needs a <a href="https://github.com/Danpc11/nephroq/blob/main/COMMERCIAL_LICENSE.md">separate license</a>.
+    </div>
+    <div id="root"></div>
+    <noscript>NephroQ needs JavaScript and WebAssembly to run in the browser.</noscript>
+    <script type="module">
+      import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.13.0/build/stlite.js";
+      // Every local module the app imports must be listed here; tests/test_web_app.py
+      // checks this list against the import closure of app_web.py.
+      const FILES = [
+        "app_web.py",
+        "src/egfr_measurement.py",
+        "src/i18n.py",
+        "src/model_core.py",
+        "src/personalize.py",
+        "calibration/README.md",
+      ];
+      mount(
+        {
+          requirements: ["numpy", "pandas", "scipy", "matplotlib", "scikit-learn", "joblib"],
+          entrypoint: "app_web.py",
+          files: Object.fromEntries(FILES.map((f) => [f, { url: "./" + f }])),
+          streamlitConfig: {
+            "client.toolbarMode": "viewer",
+          },
+        },
+        document.getElementById("root"),
+      );
+    </script>
+  </body>
+</html>

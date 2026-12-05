@@ -8,7 +8,10 @@ All visible strings and the example patients live in src/i18n.py (single
 source of truth, shared with the Colab notebook).
 
 Run locally:            streamlit run app_web.py
-Deploys for free from GitHub on Streamlit Community Cloud or HF Spaces
+In the browser:         https://danpc11.github.io/nephroq/ (GitHub Pages, via
+                        stlite: Python runs in the visitor's browser, so nothing
+                        typed into the app leaves their computer; web/index.html)
+Also deploys from GitHub on Streamlit Community Cloud or HF Spaces
 (see docs/WEB_DEPLOYMENT.md).
 ================================================================================
 """
@@ -221,8 +224,9 @@ P_PARAMS = PERSONAL["params"]
 # public -> trial anchors; otherwise the local MIMIC/private calibration.
 P_PARAMS_POP = dict(core.TRIAL_CALIBRATION_V2)
 if CALIB_TIER != "public":
+    # k_alb is the key the hazard reads; w_uacr is kept in step for older code
     P_PARAMS_POP.update(q=Q_POP, k_hf=KHF_POP,
-                        w_a1c=W_POP[0], w_uacr=W_POP[1], w_sbp=W_POP[2])
+                        w_a1c=W_POP[0], k_alb=W_POP[1], w_uacr=W_POP[1], w_sbp=W_POP[2])
 
 _active = st.session_state.get("_active_preset")
 _ap = preset_by_id(_active) if _active else None

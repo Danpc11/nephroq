@@ -9,6 +9,8 @@
 ![NumPy](https://img.shields.io/badge/NumPy-supported-blue)
 ![SciPy](https://img.shields.io/badge/SciPy-supported-blue)
 ![Streamlit](https://img.shields.io/badge/Streamlit-app-FF4B4B?logo=streamlit&logoColor=white)
+[![Web app](https://img.shields.io/badge/web%20app-runs%20in%20your%20browser-0b69a3)](https://danpc11.github.io/nephroq/)
+![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-lightgrey)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Danpc11/nephroq/blob/main/risk_notebook.ipynb)
 
 A calibratable, nonlinear mechanistic model of renal function (eGFR) progression
@@ -62,6 +64,7 @@ python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt          # or requirements-lock.txt to reproduce exactly
 
 streamlit run app_web.py          # interactive app (English / Spanish)
+# or, with nothing to install: https://danpc11.github.io/nephroq/
 ```
 
 Click one of the **four example patients** in the sidebar to see the model's
@@ -853,6 +856,27 @@ Every calibration ships with a `research use — not prospectively validated` la
 
 See [`CITATION.cff`](CITATION.cff).
 
+## Web app
+
+The same Streamlit app runs at **https://danpc11.github.io/nephroq/** with nothing to
+install. It is served by GitHub Pages and runs through
+[stlite](https://github.com/whitphx/stlite) (Streamlit on Pyodide/WebAssembly), so
+Python executes in the visitor's browser: **nothing typed into the app is sent to a
+server.** The first visit downloads Python and its libraries (about 30–60 s), and the
+first personalization from a measurement history trains a small estimator in the
+browser (up to 1–2 min). `web/index.html` lists the files the page mounts;
+`tests/test_web_app.py` fails if the app starts importing a local module the page
+does not mount. The workflow `.github/workflows/pages.yml` publishes it on every push
+to `main` that touches the app (one-time setup: *Settings → Pages → Source: GitHub
+Actions*).
+
 ## License
 
-See [`LICENSE`](LICENSE).
+NephroQ is free for **academic research, teaching and other noncommercial use**
+under the [PolyForm Noncommercial License 1.0.0](LICENSE), which also covers use by
+educational institutions, public research and health organizations and government
+institutions. **Commercial use needs a separate license** from the authors: see
+[`COMMERCIAL_LICENSE.md`](COMMERCIAL_LICENSE.md). Releases up to v0.19.3 were
+distributed under the MIT License, and copies obtained under them keep those terms.
+Anything derived from MIMIC-IV remains bound by the PhysioNet Credentialed Health
+Data License (research use only), whatever the software license.

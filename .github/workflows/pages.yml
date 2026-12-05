@@ -1,0 +1,70 @@
+name: web app (GitHub Pages)
+
+# Publishes the Streamlit app as a static site that runs in the visitor's browser
+# (stlite / Pyodide): https://danpc11.github.io/nephroq/
+# One-time setup in the repository: Settings -> Pages -> Source: "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app_web.py"
+      - "src/**"
+      - "web/**"
+      - "assets/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check that the page lists every module the app imports
+        run: |
+          pip install pytest
+          python -m pytest tests/test_web_app.py -q
+      - name: Assemble the site
+        run: |
+          set -e
+          mkdir -p _site
+          cp web/index.html _site/
+          # copy exactly the files index.html mounts, plus the logo
+          python - <<'PY'
+          import re, shutil, os
+          html = open("web/index.html").read()
+          files = re.findall(r'"((?:src|calibration)/[^"]+|app_web\.py)"', html)
+          for f in files:
+              os.makedirs(os.path.join("_site", os.path.dirname(f)), exist_ok=True)
+              shutil.copy(f, os.path.join("_site", f))
+          print("mounted:", files)
+          PY
+          mkdir -p _site/assets && cp assets/nephroq_logo.png _site/assets/
+          cp LICENSE _site/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

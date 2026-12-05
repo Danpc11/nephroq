@@ -20,7 +20,9 @@ Credentialed Health Data License 1.5.0**.
   population-level `q`, `k_hf`, and insult weights resulting from a local
   calibration — never row-level patient data. See
   [`calibration/README.md`](../calibration/README.md).
-- **Open-source code**, as required by the license: this repository.
+- **Code in a repository open to the research community**, as the license
+  requires (clause 8): this public repository, free for research use under the
+  PolyForm Noncommercial License 1.0.0.
 
 ## Required citation
 

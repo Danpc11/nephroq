@@ -2,6 +2,25 @@
 
 Notable fixes and changes to NephroQ, driven by several rounds of detailed code review. For currently open limitations, see the **Limitations** section of the [README](../README.md).
 
+## Round 35 — in-browser web app on GitHub Pages; noncommercial license (v0.20.0)
+
+- **Web app on GitHub Pages** (https://danpc11.github.io/nephroq/). `web/index.html` mounts
+  the Streamlit app with stlite 1.13.0 (Streamlit on Pyodide), so Python runs in the
+  visitor's browser and nothing typed into the app reaches a server.
+  `.github/workflows/pages.yml` assembles and publishes the site on pushes that touch the
+  app. `tests/test_web_app.py` fails if the app's import closure needs a local module the
+  page does not mount, or a package missing from the page's requirements.
+- **License changed to the PolyForm Noncommercial License 1.0.0** (verbatim SPDX text, with a
+  `Required Notice` naming the three authors). Academic research, teaching and other
+  noncommercial use stay free; commercial use needs a separate license
+  (`COMMERCIAL_LICENSE.md`), which never covers MIMIC-IV-derived artifacts. Releases up to
+  v0.19.3 remain under MIT for copies obtained under them. `CITATION.cff`, README and
+  `docs/MIMIC_COMPLIANCE.md` updated (the PhysioNet license asks for code in a repository
+  open to the research community, which this remains).
+- **Error fixed in the app's local-calibration tier**: it set `w_uacr` but the hazard reads
+  `k_alb`, so a MIMIC or private calibration changed every weight except the albuminuric one.
+  The public tier (the default, and the web app) was not affected.
+
 ## Round 34 — undeclared dependency broke the test suite (v0.19.3)
 
 The covariate mixed model added in v0.19.2 (`fit_lmm_cov`) imports statsmodels, which no
