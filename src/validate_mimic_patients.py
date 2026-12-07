@@ -249,6 +249,7 @@ def impute_covariates(train, test):
         med[k] = float(np.median(vals)) if len(vals) else float(np.median([lo, hi]))
         n_imp[k] = 0
         for p in train + test:
+            p.setdefault(f"{k}_observed", bool(np.isfinite(p[k])))
             if not np.isfinite(p[k]):
                 p[k] = med[k]
                 n_imp[k] += 1
@@ -681,6 +682,21 @@ def _posterior_shape(post, sd_ref):
                 contr_s=float(1 - post[:, 1].var() / sd_ref[1] ** 2))
 
 
+# Original 4-variable Kidney Failure Risk Equation: hazard ratios and centring of
+# Tangri et al. 2016 (JAMA 315:164, doi 10.1001/jama.2015.18202, Table 2 and
+# Methods): age 0.80 per 10 years, male 1.28, eGFR 0.57 per 5 mL/min/1.73 m²,
+# ACR 1.57 per log unit; centred at age 70, 56 % male, eGFR 36, ACR 170 mg/g.
+# Only the linear predictor is used (discrimination); the baseline survival is
+# not needed for an AUC and no absolute KFRE risk is reported.
+KFRE_LOG_HR = dict(age10=np.log(0.80), male=np.log(1.28), egfr5=np.log(0.57), log_acr=np.log(1.57))
+
+
+def kfre_linear_predictor(age, male, egfr, acr):
+    return (KFRE_LOG_HR["age10"] * (age - 70.0) / 10.0 + KFRE_LOG_HR["male"] * (male - 0.56)
+            + KFRE_LOG_HR["egfr5"] * (egfr - 36.0) / 5.0
+            + KFRE_LOG_HR["log_acr"] * (np.log(acr) - np.log(170.0)))
+
+
 def predict_patient(p, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist, prior_sd,
                     n_draws=N_PRED_DRAWS, seed=0, lmm_cov=None, dev_qpool=None, dev_drift=None):
     """Returns (keys, tf, {method: dict(mu, sd|None, draws|None)}, diagnostics)."""
@@ -797,6 +813,9 @@ def score_rows(test, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist, pr
                                                dev_drift=dev_drift)
         diags.append({f"{st}_{k}": v for st, d in diag.items() for k, v in d.items()})
         e_end = p["e"][-1]
+        kfre = float(kfre_linear_predictor(p.get("age", 70.0) + p["t"][-1],
+                                           1.0 - p.get("female", 0.44), e_end, p["uacr0"]))
+        thr40 = max(0.6 * e_end, 15.0)
         for j, h in enumerate(keys):
             y = p["future"][h][1]
             for m in METHODS:
@@ -805,11 +824,14 @@ def score_rows(test, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist, pr
                 d = pred[m]
                 r = dict(pid=p["pid"], horizon=h, method=m, y=y, mu=float(d["mu"][j]),
                          at_risk=bool(e_end >= 30.0), event=bool(y < 30.0),
-                         ess=d.get("ess", np.nan))
+                         ess=d.get("ess", np.nan), e_ref=float(e_end),
+                         event40=bool(y <= thr40), kfre_lp=kfre,
+                         uacr_observed=bool(p.get("uacr0_observed", True)))
                 if d["draws"] is not None:
                     x = d["draws"][:, j]
                     r["crps"] = _crps_draws(x, y)
                     r["p_event"] = float(np.mean(x < 30.0))
+                    r["p_event40"] = float(np.mean(x <= thr40))
                     for lv in LEVELS:
                         lo, hi = np.quantile(x, [0.5 - lv / 2, 0.5 + lv / 2])
                         r[f"hit_{lv:g}"] = bool(lo <= y <= hi)
@@ -817,6 +839,7 @@ def score_rows(test, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist, pr
                     sd = float(d["sd"][j])
                     r["crps"] = float(_crps_normal(r["mu"], sd, y))
                     r["p_event"] = float(stats.norm.cdf((30.0 - r["mu"]) / sd))
+                    r["p_event40"] = float(stats.norm.cdf((thr40 - r["mu"]) / sd))
                     for lv in LEVELS:
                         z = stats.norm.ppf(0.5 + lv / 2)
                         r[f"hit_{lv:g}"] = bool(abs(y - r["mu"]) <= z * sd)
@@ -939,6 +962,51 @@ def summarize(df, n_boot=1000, seed=0):
                   for x, v in d.items() if len(v)}
               for m, d in boot[r].items()} for r in refs}
     return tables, ev, ci
+
+
+def summarize_composite(df, n_boot=1000, seed=0):
+    """Composite event at a held-out visit: eGFR fallen >= 40 % from the last
+    observed value, or below 15. AUC and Brier by method in all patients, in
+    those with last eGFR < 60 (the KFRE's population) and in those of them with
+    a measured UACR; the 4-variable KFRE linear predictor as the published
+    comparator (AUC only); patient-bootstrap 95 % CIs of AUC(method) - AUC(KFRE)
+    in the eGFR < 60 group."""
+    if "p_event40" not in df:
+        return None
+    methods = [m for m in METHODS if m in set(df.method)
+               and df.loc[df.method == m, "p_event40"].notna().all()]
+    groups = {"all": df, "egfr_lt60": df[df.e_ref < 60],
+              "egfr_lt60_uacr_measured": df[(df.e_ref < 60) & df.uacr_observed]}
+    out = {}
+    for g, d in groups.items():
+        ref = d[d.method == methods[0]] if methods else d.iloc[:0]
+        res = dict(n=len(ref), events=int(ref.event40.sum()),
+                   kfre_auc=_auc(ref.event40.to_numpy(), ref.kfre_lp.to_numpy()) if len(ref) else np.nan)
+        for m in methods:
+            dm = d[d.method == m]
+            res[m] = dict(auc=_auc(dm.event40.to_numpy(), dm.p_event40.to_numpy()),
+                          brier=float(np.mean((dm.p_event40 - dm.event40) ** 2)))
+        out[g] = res
+    # bootstrap of AUC differences versus the KFRE (eGFR < 60)
+    d = groups["egfr_lt60"]
+    pids = np.sort(d.pid.unique())
+    idx = {pid: k for k, pid in enumerate(pids)}
+    rng = np.random.default_rng(seed)
+    base = d[d.method == methods[0]] if methods else d.iloc[:0]
+    kb = base.pid.map(idx).to_numpy()
+    yb, lb = base.event40.to_numpy(), base.kfre_lp.to_numpy()
+    rows = {m: d[d.method == m] for m in methods}
+    diffs = {m: [] for m in methods}
+    if len(pids) and 0 < yb.sum() < len(yb):
+        for _ in range(n_boot):
+            w = np.bincount(rng.integers(0, len(pids), len(pids)), minlength=len(pids)).astype(float)
+            a_k = _auc(yb, lb, w[kb])
+            for m, dm in rows.items():
+                diffs[m].append(_auc(dm.event40.to_numpy(), dm.p_event40.to_numpy(),
+                                     w[dm.pid.map(idx).to_numpy()]) - a_k)
+    out["delta_auc_vs_kfre"] = {m: (float(np.nanpercentile(v, 2.5)), float(np.nanpercentile(v, 97.5)))
+                                for m, v in diffs.items() if len(v)}
+    return out
 
 
 def _weights_hash(net):
@@ -1147,6 +1215,30 @@ def report(tables, ev, ci, meta):
     L.append("|---|---|---|---|---|")
     for m, r in ev.items():
         L.append(f"| {LABELS[m]} | {r['n']} | {r['events']} | {r['auc']:.3f} | {r['brier']:.3f} |")
+    cp = meta.get("composite")
+    if cp:
+        L.append("\n## Composite event: eGFR fallen ≥ 40 % from the last observed value, or < 15, "
+                 "at a held-out visit\n")
+        L.append("The published comparator is the original 4-variable Kidney Failure Risk Equation "
+                 "(age, sex, eGFR, UACR; hazard ratios of Tangri et al. 2016), evaluated at the end of "
+                 "the observed window and used as a ranking only (AUC), because its outcome is kidney "
+                 "failure, not this composite, and its baseline survival is not applied. Most UACR "
+                 "values are imputed with the training median; the last column keeps only measured ones.\n")
+        names = (("all", "All"), ("egfr_lt60", "Last eGFR < 60"),
+                 ("egfr_lt60_uacr_measured", "Last eGFR < 60, UACR measured"))
+        L.append("| Method | " + " | ".join(f"{n} AUC | {n} Brier" for _, n in names) + " |")
+        L.append("|---|" + "---|---|" * len(names))
+        L.append("| Visits (events) | " + " | ".join(f"{cp[g]['n']} ({cp[g]['events']}) | —"
+                                                    for g, _ in names) + " |")
+        L.append("| KFRE, 4-variable (linear predictor) | " + " | ".join(
+            f"{cp[g]['kfre_auc']:.3f} | —" for g, _ in names) + " |")
+        for m in [m for m in METHODS if m in cp["all"]]:
+            L.append(f"| {LABELS[m]} | " + " | ".join(
+                f"{cp[g][m]['auc']:.3f} | {cp[g][m]['brier']:.3f}" for g, _ in names) + " |")
+        if cp.get("delta_auc_vs_kfre"):
+            L.append("\nAUC(method) − AUC(KFRE), last eGFR < 60, patient bootstrap 95 % CI: "
+                     + "; ".join(f"{LABELS[m]} {_ci(v, 1, '{:+.3f}')}"
+                                 for m, v in cp["delta_auc_vs_kfre"].items()) + ".")
     idf = meta.get("identifiability")
     if idf:
         L.append("\n## Identifiability of the patient parameters (test patients)\n")
@@ -1311,11 +1403,13 @@ def run(cohort, patients_csv=None, noise_model="t", noise_sd=8.7, mlp=None, seed
                           prior_sd, verbose=verbose, lmm_cov=lmm_cov, dev_qpool=dev_qpool,
                           dev_drift=dev_drift)
     tables, ev, ci = summarize(df, n_boot=n_boot, seed=seed)
+    composite = summarize_composite(df, n_boot=n_boot, seed=seed)
     meta = dict(n_cohort=int(cohort.patient_id.nunique()), n_eligible=len(patients),
                 excl=excl, split=split, n_train=len(train), n_test=len(test),
                 cov_medians=cov_medians, n_imputed=n_imputed,
                 noise=dict(scale=scale, df=df_, sd=_noise_sd_equivalent(scale, df_),
                            n_pairs=n_pairs, fixed=noise_fixed is not None),
+                composite=composite,
                 deviation=dev, deviation_qpool=dev_qpool, deviation_drift=dev_drift, q_pooled=qprior.extra["q_pooled"],
                 lmm_cov=(None if lmm_cov is None else
                          dict(beta=[round(float(b), 3) for b in lmm_cov["beta"]],

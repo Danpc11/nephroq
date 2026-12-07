@@ -65,8 +65,9 @@ def test_pipeline_runs_and_reports_only_aggregates(tmp_path):
     assert meta["deviation"]["v0"] > 0 and meta["identifiability"]["stage2"]
     assert meta["prior"]["stability"] is not None
     assert meta["noise"]["df"] is not None and meta["noise"]["scale"] > 0
+    assert meta["composite"] is not None and "kfre_auc" in meta["composite"]["all"]
     text = vm.report(tables, ev, ci, meta)
-    assert "NPE" in text
+    assert "NPE" in text and "Composite event" in text
     assert not any(f"p{i}" in text for i in range(80))   # no patient ids
 
 
@@ -227,3 +228,12 @@ def test_covariate_mixed_model_is_skipped_cleanly_without_statsmodels(monkeypatc
     patients, _ = vm.build_patients(cohort)
     with pytest.warns(RuntimeWarning, match="statsmodels"):
         assert vm.fit_lmm_cov(patients[:50]) is None
+
+
+def test_kfre_linear_predictor_has_the_published_directions():
+    lp = vm.kfre_linear_predictor
+    assert lp(70, 0.56, 36, 170) == pytest.approx(0.0)
+    assert lp(70, 1, 30, 170) > lp(70, 1, 45, 170)        # lower eGFR, higher risk
+    assert lp(70, 1, 36, 1000) > lp(70, 1, 36, 30)        # more albuminuria, higher risk
+    assert lp(50, 1, 36, 170) > lp(80, 1, 36, 170)        # older, lower risk of kidney failure
+    assert lp(70, 1, 36, 170) - lp(70, 0, 36, 170) == pytest.approx(np.log(1.28))

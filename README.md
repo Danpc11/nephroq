@@ -348,7 +348,7 @@ on that machine) and the **aggregate** report `mimic_patient_validation.md` and
 `.png`, which are the only outputs that may be shared. On a compute node, set
 `NEPHROQ_OUT_DIR` (see *Running analyses on a compute node*).
 
-**Result** (v0.19.2; injury-rate box 0.02–6×, cross-fitted intervals, cohort
+**Result** (v0.19.2–0.19.3; injury-rate box 0.02–6×, cross-fitted intervals, cohort
 built with blood-only lab items; MIMIC-IV 3.1; 8 662 training and 855
 temporally held-out test patients; 1 254 held-out visits, all horizons pooled;
 full report in [`results/mimic_patient_validation.md`](results/mimic_patient_validation.md),
@@ -387,8 +387,19 @@ ablations and noise-sensitivity runs in [`results/mimic_ablations.md`](results/m
   reference (ΔRMSE −1.47 to −0.61, ΔCRPS −0.60 to −0.22), with bias −0.42 and
   85 % coverage, and it remains behind gradient boosting (ΔRMSE +0.62 to +1.82).
   The drift says the hazard is too steep at moderate eGFR and too flat above
-  90 (where part of the high values reflect low muscle mass or hyperfiltration);
-  re-shaping the hazard itself is the next step.
+  90 (where part of the high values reflect low muscle mass or hyperfiltration).
+- **Re-shaping the hazard is rejected on evidence**
+  ([`results/hazard_shape_check.md`](results/hazard_shape_check.md); 2 000
+  training patients, each shape refitted on CREDENCE's placebo arm). Flatter
+  shapes forecast MIMIC better (q 1 with S_SAT 2: RMSE 15.00 vs 15.87, bias
+  −1.11 vs −2.46) but under-predict the placebo slopes of DAPA-CKD (−3.43 vs
+  published −3.84) and EMPA-KIDNEY (−2.40 vs −2.75), which the trial shape
+  reproduces (−3.65, −2.77); steeper shapes do the opposite. The window
+  likelihood itself prefers steeper shapes, and the bias by eGFR band persists
+  under every shape. The level-dependent bias is therefore read as an effect of
+  observation and care (regression to the mean, hospital sampling), which the
+  drift of the observation model absorbs, and the trial-calibrated hazard is
+  kept.
 - **Against the published comparator.** The covariate mixed model ties with the
   v0.19.1 reference (ΔRMSE −0.76 to +0.65). In Gregorich's metrics the
   mechanistic reference reaches R² 0.76 / 0.47 / 0.48 at 1 / 3 / 5 years
@@ -397,6 +408,17 @@ ablations and noise-sensitivity runs in [`results/mimic_ablations.md`](results/m
   Gregorich et al. report R² 0.70 → 0.58 and C 0.83 → 0.79 from year 2 to 5 in
   their external validation, from one baseline eGFR in a research cohort; MIMIC
   is noisier hospital data, so the numbers are not directly comparable.
+- **Composite event and the published risk equation.** At 114 of the 1 254
+  held-out visits eGFR had fallen ≥ 40 % from the last observed value or below
+  15. Against the 4-variable Kidney Failure Risk Equation (Tangri et al. 2016
+  hazard ratios, used as a ranking only, since its outcome is kidney failure),
+  among visits whose last eGFR was below 60 (451 visits, 71 events): KFRE AUC
+  0.741, mechanistic reference 0.785 (ΔAUC −0.022 to +0.115), covariate mixed
+  model 0.812 (+0.014 to +0.131), gradient boosting 0.806 (+0.003 to +0.134),
+  hybrid 0.823 (+0.026 to +0.147). The mechanistic reference has the lowest
+  Brier score of the mechanistic variants (0.115). Most UACR values are imputed;
+  with measured UACR only (91 visits, 12 events) the estimates are too unstable
+  to rank methods.
 - Forcing K = 1 changes little (`q` pooled + drift: RMSE 15.43, CRPS 8.11 vs
   15.69 and 8.27 with the K = 3 chosen by held-out likelihood).
 - **The over-predicted decline of v0.17 is mostly gone.** With the box widened
@@ -714,7 +736,7 @@ as in the trials.
 The run writes `results/insilico_trial_report.md`.
 
 ```bash
-python -m pytest tests -q      # 183 tests
+python -m pytest tests -q      # 212 tests
 ```
 
 ---
@@ -777,7 +799,8 @@ nephroq/
 │   ├── dynamics_regimes.py     # when eGFR decline accelerates (derivation + regime map)
 │   ├── make_synthetic_cohort.py # public synthetic cohort in the MIMIC loader format (CI)
 │   ├── population_prior.py     # empirical-Bayes population prior over the NPE draws
-│   ├── validate_mimic_patients.py # patient-level validation on MIMIC-IV (16 methods)
+│   ├── validate_mimic_patients.py # patient-level validation on MIMIC-IV (16 methods, composite event vs KFRE)
+│   ├── hazard_shape_check.py   # alternative hazard shapes: MIMIC forecasts vs trial placebo slopes
 │   ├── patient_state.py        # longitudinal PatientState / Visit (with provenance)
 │   ├── clinical_data.py        # load CSV/TSV → PatientState; missingness, quality flags
 │   ├── digital_twin.py         # continuous update: forecast → observe → re-personalize
@@ -786,7 +809,7 @@ nephroq/
 │   ├── uncertainty.py          # five-source predictive-uncertainty decomposition
 │   ├── clinical_outputs.py     # KDIGO risk probabilities, category times, referral flag
 │   └── clinical_safety.py      # when NOT to trust the twin (safety verdicts)
-├── tests/                      # 183 tests
+├── tests/                      # 212 tests
 ├── docs/
 │   ├── MODEL_DOCUMENTATION.md  # mathematical specification
 │   ├── TRIAL_DATA_PROVENANCE.md# every trial value, its source, verification status
@@ -845,7 +868,7 @@ the uncertainty band now decomposes five sources into a genuine predictive inter
 
 NephroQ is at **TRL 4** — components validated in a controlled setting: the
 integrated system runs, is calibrated on MIMIC-IV, passes a falsifiable in-silico
-trial replication, and is covered by 207 tests. It is **not** TRL 5: that requires
+trial replication, and is covered by 212 tests. It is **not** TRL 5: that requires
 validation on real data from the target population, which is exactly what the
 pending CRIC individual-level data (and, later, an IMSS-like cohort) would provide.
 Every calibration ships with a `research use — not prospectively validated` label.

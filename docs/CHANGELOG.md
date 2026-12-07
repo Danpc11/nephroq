@@ -2,6 +2,25 @@
 
 Notable fixes and changes to NephroQ, driven by several rounds of detailed code review. For currently open limitations, see the **Limitations** section of the [README](../README.md).
 
+## Round 37 — hazard shape tested against the trials; composite event vs KFRE (v0.20.2)
+
+- **Hazard shape re-checked** (`src/hazard_shape_check.py`, `results/hazard_shape_check.md`):
+  ten shapes (q 0.8–2, S_SAT 1.5–5, β = 0, k0 doubled), each with the progression scale
+  refitted on CREDENCE's placebo arm, scored on 2 000 MIMIC-IV training patients (grid
+  posterior) and on the DAPA-CKD and EMPA-KIDNEY placebo slopes. Flatter shapes forecast
+  MIMIC better (q 1, S_SAT 2: RMSE 15.00 vs 15.87) but under-predict the trial placebo
+  declines (−3.43 / −2.40 vs published −3.84 / −2.75; trial shape −3.65 / −2.77); the window
+  likelihood prefers steeper shapes; the bias by eGFR band persists under every shape. The
+  trial-calibrated hazard is kept and the level-dependent bias is left to the observation
+  model's drift.
+- **Composite event** (≥ 40 % fall from the last observed eGFR, or < 15) at held-out visits,
+  with AUC and Brier score per method, and the original 4-variable KFRE linear predictor
+  (Tangri et al. 2016 hazard ratios, ranking only) as published comparator; bootstrap ΔAUC vs
+  KFRE in the last-eGFR < 60 group. KFRE 0.741; mechanistic reference 0.785 (−0.022 to
+  +0.115); covariate mixed model, gradient boosting and hybrid exceed KFRE.
+- Age is carried at the forecast origin for KFRE; `*_observed` flags keep track of imputed
+  covariates. Tests: KFRE directions, composite section in the pipeline report, shape-check
+  smoke test (212 tests).
 ## Round 36 — Pages workflow without configure-pages (v0.20.1)
 
 The first Pages run failed at `actions/configure-pages` ("Get Pages site failed ... Not

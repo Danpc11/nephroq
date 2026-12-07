@@ -201,6 +201,31 @@ Method minus reference. Positive RMSE, MAE or CRPS = worse than the reference; c
 | Hybrid: NPE + learned residual correction | 1148 | 56 | 0.883 | 0.038 |
 | Gradient boosting (trained on MIMIC) | 1148 | 56 | 0.884 | 0.037 |
 
+## Composite event: eGFR fallen ≥ 40 % from the last observed value, or < 15, at a held-out visit
+
+The published comparator is the original 4-variable Kidney Failure Risk Equation (age, sex, eGFR, UACR; hazard ratios of Tangri et al. 2016), evaluated at the end of the observed window and used as a ranking only (AUC), because its outcome is kidney failure, not this composite, and its baseline survival is not applied. Most UACR values are imputed with the training median; the last column keeps only measured ones.
+
+| Method | All AUC | All Brier | Last eGFR < 60 AUC | Last eGFR < 60 Brier | Last eGFR < 60, UACR measured AUC | Last eGFR < 60, UACR measured Brier |
+|---|---|---|---|---|---|---|
+| Visits (events) | 1254 (114) | — | 451 (71) | — | 91 (12) | — |
+| KFRE, 4-variable (linear predictor) | 0.691 | — | 0.741 | — | 0.735 | — |
+| Last observed value | 0.735 | 0.067 | 0.777 | 0.097 | 0.727 | 0.091 |
+| Per-patient OLS slope | 0.686 | 0.130 | 0.766 | 0.203 | 0.794 | 0.157 |
+| Mixed-model slope (empirical Bayes) | 0.719 | 0.101 | 0.770 | 0.156 | 0.743 | 0.122 |
+| Covariate mixed model (Gregorich 2023 style) | 0.754 | 0.080 | 0.812 | 0.121 | 0.769 | 0.119 |
+| MLP ensemble (current app) | 0.731 | 0.081 | 0.745 | 0.127 | 0.802 | 0.098 |
+| NPE, uniform prior | 0.709 | 0.098 | 0.761 | 0.158 | 0.798 | 0.106 |
+| NPE, reweighted to the learned prior | 0.710 | 0.092 | 0.764 | 0.147 | 0.777 | 0.104 |
+| NPE, retrained on the learned prior | 0.712 | 0.092 | 0.762 | 0.144 | 0.771 | 0.108 |
+| NPE, learned prior + between-visit deviation | 0.717 | 0.089 | 0.759 | 0.139 | 0.736 | 0.112 |
+| NPE + deviation, q fixed at the prior mean (ablation) | 0.727 | 0.080 | 0.779 | 0.118 | 0.677 | 0.119 |
+| NPE, q pooled at the population mean + deviation | 0.725 | 0.081 | 0.786 | 0.119 | 0.700 | 0.110 |
+| NPE, q pooled + deviation with level-dependent drift | 0.733 | 0.079 | 0.785 | 0.115 | 0.706 | 0.104 |
+| Hybrid: NPE + learned residual correction | 0.771 | 0.068 | 0.823 | 0.100 | 0.799 | 0.095 |
+| Gradient boosting (trained on MIMIC) | 0.755 | 0.070 | 0.806 | 0.104 | 0.839 | 0.082 |
+
+AUC(method) − AUC(KFRE), last eGFR < 60, patient bootstrap 95 % CI: Last observed value -0.014 to +0.087; Per-patient OLS slope -0.046 to +0.097; Mixed-model slope (empirical Bayes) -0.033 to +0.097; Covariate mixed model (Gregorich 2023 style) +0.014 to +0.131; MLP ensemble (current app) -0.082 to +0.094; NPE, uniform prior -0.040 to +0.086; NPE, reweighted to the learned prior -0.037 to +0.088; NPE, retrained on the learned prior -0.040 to +0.086; NPE, learned prior + between-visit deviation -0.046 to +0.085; NPE + deviation, q fixed at the prior mean (ablation) -0.032 to +0.111; NPE, q pooled at the population mean + deviation -0.019 to +0.116; NPE, q pooled + deviation with level-dependent drift -0.022 to +0.115; Hybrid: NPE + learned residual correction +0.026 to +0.147; Gradient boosting (trained on MIMIC) +0.003 to +0.134.
+
 ## Identifiability of the patient parameters (test patients)
 
 Posterior contraction = 1 − posterior variance / prior variance (median over patients; 0 = the data add nothing, 1 = fully determined). Stage 1 is relative to the uniform box, stage 2 to the learned population prior.
@@ -226,4 +251,4 @@ Warning: a component lies within two SDs of an edge of the injury-rate box; the 
 
 ## Provenance
 
-NephroQ 0.19.2, commit d08176371945 (uncommitted changes); model configuration hash 98aceecd9d48; cohort content hash 0xc64be1d8b70f2310; seed 0; network weights {'stage1': '15e99f57d4e1', 'stage2': '68bb9c288e95', 'qpool': '10e5eb8e119e'}; Python 3.12.7, numpy 2.5.3, scikit-learn 1.9.1, torch 2.15.0+cpu.
+NephroQ 0.19.3, commit 612aba8594fa (uncommitted changes); model configuration hash 98aceecd9d48; cohort content hash 0xc64be1d8b70f2310; seed 0; network weights {'stage1': '15e99f57d4e1', 'stage2': '68bb9c288e95', 'qpool': '10e5eb8e119e'}; Python 3.12.7, numpy 2.5.3, scikit-learn 1.9.1, torch 2.15.0+cpu.
