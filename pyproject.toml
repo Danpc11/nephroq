@@ -54,5 +54,5 @@ py-modules = [
     "make_synthetic_cohort", "measurement_strategy", "mimic_loader", "model_core", "mvp_calibration",
     "npe_posterior", "outputs", "patient_state", "personalize", "plot_cric_validation",
     "population_prior",
-    "plot_key_results", "treatment_engine", "uncertainty", "validate_mimic_patients",
+    "plot_key_results", "treatment_engine", "uncertainty", "validate_external", "validate_mimic_patients",
 ]

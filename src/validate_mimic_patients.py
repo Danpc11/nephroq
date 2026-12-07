@@ -1101,7 +1101,7 @@ def _ci(x, scale=1.0, fmt="{:+.2f}"):
 
 
 def report(tables, ev, ci, meta):
-    L = ["# Patient-level validation on MIMIC-IV\n"]
+    L = [f"# {meta.get('title', 'Patient-level validation on MIMIC-IV')}\n"]
     L.append(f"Cohort: {meta['n_cohort']} patients in the loader output; eligible "
              f"{meta['n_eligible']} (excluded: {meta['excl']}). Split: {meta['split']}; "
              f"{meta['n_train']} training and {meta['n_test']} test patients. eGFR thinned "
@@ -1329,29 +1329,12 @@ def plot(df, tables, path):
     plt.close(fig)
 
 
-def run(cohort, patients_csv=None, noise_model="t", noise_sd=8.7, mlp=None, seed=0,
-        n_boot=1000, verbose=True, npe_kwargs=None, noise_fixed=None, prior_boot=30,
-        train_draws=200, prior_ks=(1, 2, 3)):
-    """
-    Full pipeline. `noise_model` = "t" learns a Student-t noise model from the
-    training patients; "gaussian" uses `noise_sd`. `noise_fixed` = (scale, df)
-    skips the noise fit (sensitivity runs; df None = Gaussian). `npe_kwargs` is
-    passed to the network training (e.g. dict(n_train=3000, epochs=1, save=False)
-    in tests). `prior_boot` = bootstrap refits for the mixture-stability check.
-    """
+def fit_components(train, noise_model="t", noise_sd=8.7, mlp=None, seed=0, verbose=True,
+                   npe_kwargs=None, noise_fixed=None, prior_boot=30, train_draws=200,
+                   prior_ks=(1, 2, 3)):
+    """Everything learned from the TRAINING patients, so that an external cohort can be
+    scored with the same frozen components (validate_external.py)."""
     npe_kwargs = dict(npe_kwargs or {})
-    reasons = {}
-    patients, excl = build_patients(cohort, reasons=reasons)
-    if len(patients) < 20:
-        raise ValueError(f"only {len(patients)} eligible patients; check the cohort")
-    is_test, split = split_patients(patients, patients_csv, seed=seed)
-    train = [p for p, z in zip(patients, is_test) if not z]
-    test = [p for p, z in zip(patients, is_test) if z]
-    cov_medians, n_imputed = impute_covariates(train, test)
-    if verbose:
-        print(f"{len(patients)} eligible patients; split {split}: "
-              f"{len(train)} train / {len(test)} test; imputed (train medians) {n_imputed}")
-
     if noise_fixed is not None:
         scale, df_ = float(noise_fixed[0]), (None if noise_fixed[1] is None else float(noise_fixed[1]))
         n_pairs = 0
@@ -1398,6 +1381,42 @@ def run(cohort, patients_csv=None, noise_model="t", noise_sd=8.7, mlp=None, seed
         print(f"q-pooled deviation: v0 {dev_qpool['v0']:.1f}, v1 {dev_qpool['v1']:.1f}; with drift "
               f"{dev_drift['drift']} (v0 {dev_drift['v0']:.1f}, v1 {dev_drift['v1']:.1f})")
     prior_sd = dict(uniform=prior_marginal_sd(None), learned=prior_marginal_sd(prior))
+
+    return dict(noise=noise, n_pairs=n_pairs, nets=nets, prior=prior, qprior=qprior, mlp=mlp,
+                lmm=lmm, lmm_cov=lmm_cov, persist=persist, gbm=gbm, dev=dev, hybrid=hybrid,
+                dev_qpool=dev_qpool, dev_drift=dev_drift, prior_sd=prior_sd)
+
+
+def run(cohort, patients_csv=None, noise_model="t", noise_sd=8.7, mlp=None, seed=0,
+        n_boot=1000, verbose=True, npe_kwargs=None, noise_fixed=None, prior_boot=30,
+        train_draws=200, prior_ks=(1, 2, 3)):
+    """
+    Full pipeline. `noise_model` = "t" learns a Student-t noise model from the
+    training patients; "gaussian" uses `noise_sd`. `noise_fixed` = (scale, df)
+    skips the noise fit (sensitivity runs; df None = Gaussian). `npe_kwargs` is
+    passed to the network training (e.g. dict(n_train=3000, epochs=1, save=False)
+    in tests). `prior_boot` = bootstrap refits for the mixture-stability check.
+    """
+    npe_kwargs = dict(npe_kwargs or {})
+    reasons = {}
+    patients, excl = build_patients(cohort, reasons=reasons)
+    if len(patients) < 20:
+        raise ValueError(f"only {len(patients)} eligible patients; check the cohort")
+    is_test, split = split_patients(patients, patients_csv, seed=seed)
+    train = [p for p, z in zip(patients, is_test) if not z]
+    test = [p for p, z in zip(patients, is_test) if z]
+    cov_medians, n_imputed = impute_covariates(train, test)
+    if verbose:
+        print(f"{len(patients)} eligible patients; split {split}: "
+              f"{len(train)} train / {len(test)} test; imputed (train medians) {n_imputed}")
+
+    c = fit_components(train, noise_model, noise_sd, mlp, seed, verbose, npe_kwargs,
+                       noise_fixed, prior_boot, train_draws, prior_ks)
+    noise, n_pairs, nets, prior, qprior = c["noise"], c["n_pairs"], c["nets"], c["prior"], c["qprior"]
+    mlp, lmm, lmm_cov, persist, gbm = c["mlp"], c["lmm"], c["lmm_cov"], c["persist"], c["gbm"]
+    dev, hybrid, dev_qpool, dev_drift = c["dev"], c["hybrid"], c["dev_qpool"], c["dev_drift"]
+    prior_sd = c["prior_sd"]
+    scale, df_ = noise
 
     df, diag = score_rows(test, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist,
                           prior_sd, verbose=verbose, lmm_cov=lmm_cov, dev_qpool=dev_qpool,
