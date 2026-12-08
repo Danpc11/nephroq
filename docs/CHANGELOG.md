@@ -2,6 +2,31 @@
 
 Notable fixes and changes to NephroQ, driven by several rounds of detailed code review. For currently open limitations, see the **Limitations** section of the [README](../README.md).
 
+## Round 38 — external validation on a Thai outpatient CKD cohort (v0.20.3)
+
+- **Pre-registered external validation** (`docs/EXTERNAL_VALIDATION_PLAN.md`, committed in
+  d6955bc before any forecast; `src/validate_external.py`). All components learned on the
+  8 662 MIMIC-IV training patients are frozen and scored on the public Thammasat University
+  Hospital cohort (Anumas et al. 2025, *Renal Failure*, doi 10.1080/0886022X.2025.2593732):
+  537 eligible patients with diabetes (primary), the same with UACR treated as missing, and all
+  1 218 eligible patients. Only aggregate reports are kept (`results/external_validation_thai*`);
+  the raw data are not redistributed.
+- Answers to the three pre-specified questions (primary analysis): pooled 90 % coverage of the
+  mechanistic reference 93 % (≥ 80 %: yes); ΔRMSE vs gradient boosting +0.16 (−0.43 to +0.71),
+  down from +0.62 to +1.82 on MIMIC (exploratory); ΔAUC vs KFRE for the composite event at last
+  eGFR < 60 +0.018 (−0.017 to +0.058), not distinguishable. The two sensitivity analyses agree.
+  The last observed value is a strong baseline on this stable outpatient cohort at 1 year.
+- `validate_mimic_patients.fit_components` factored out of `run()` (behaviour unchanged), so the
+  external script reuses exactly the MIMIC fitting code.
+- **Report fixes found while reviewing the external runs**: a horizon with no held-out visit
+  (5 years here) printed a section of `nan`; AUC and Brier cells of an empty subgroup printed
+  `nan`; the KFRE note claimed UACR was mostly imputed whatever the cohort (now set per
+  cohort); the imputation count mixed training and test patients without saying so (now
+  labelled, with the external cohort counted separately); the figure legend covered the bars
+  (now below the panels). The three external reports were re-rendered from the finished runs
+  for these presentation fixes only; no number changed.
+- Tests: Thai loader format, end-to-end external pipeline with an empty horizon (214 tests).
+
 ## Round 37 — hazard shape tested against the trials; composite event vs KFRE (v0.20.2)
 
 - **Hazard shape re-checked** (`src/hazard_shape_check.py`, `results/hazard_shape_check.md`):

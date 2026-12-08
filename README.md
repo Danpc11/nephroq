@@ -453,6 +453,55 @@ ablations and noise-sensitivity runs in [`results/mimic_ablations.md`](results/m
   weakly identified.
 - The 5-year horizon has only 38 held-out visits; its numbers are indicative.
 
+### External validation on a Thai outpatient CKD cohort
+
+Every component learned on the 8 662 MIMIC-IV training patients (noise model,
+population prior, the three posterior networks, between-visit deviation and drift,
+gradient boosting, hybrid, both mixed models) was **frozen** and applied, with no
+refitting or recalibration, to a public outpatient cohort from Thammasat University
+Hospital, Thailand, 2018–2022
+([Anumas et al. 2025, *Renal Failure*](https://doi.org/10.1080/0886022X.2025.2593732)).
+The plan, including three questions, was committed before any forecast
+(`docs/EXTERNAL_VALIDATION_PLAN.md`). The data have no licence for redistribution:
+download them from the authors' repository; only aggregate reports are kept here
+(`results/external_validation_thai*.md`).
+
+```bash
+cd src
+python validate_external.py --cohort ../data/_mimic_cohort.tsv \
+    --patients /path/to/mimic-iv/hosp/patients.csv.gz --thai-dir /path/to/thai_repo
+# sensitivity analyses: --uacr missing --tag _uacr_missing ; --all-patients --tag _all
+```
+
+Primary population: patients with diabetes, 923 → 537 eligible under the MIMIC rules,
+530 held-out visits at 1 year and 321 at 3 (no patient reaches the 5-year horizon).
+eGFR is CKD-EPI 2021; UACR is available only as the albuminuria category (A1/A2/A3 →
+10/95/600 mg/g) and HbA1c is not recorded (MIMIC training median).
+
+| Pre-specified question | Diabetes, UACR category | UACR missing | All 1 218 patients |
+|---|---|---|---|
+| 1. Pooled 90 % coverage of the mechanistic reference ≥ 80 % | 93 % | 93 % | 92 % |
+| 2. ΔRMSE vs gradient boosting (MIMIC: +0.62 to +1.82) | +0.16 (−0.43 to +0.71) | +0.39 (−0.21 to +0.94) | +0.32 (−0.05 to +0.69) |
+| 3. ΔAUC vs KFRE, composite event, last eGFR < 60 | +0.018 (−0.017 to +0.058) | +0.011 (−0.021 to +0.047) | +0.024 (−0.003 to +0.054) |
+
+- **Calibration transports.** Coverage stays at 92–93 % (90 % nominal) and the
+  calibration slope is 0.99 at 1 and 3 years, so the intervals learned on MIMIC hold in
+  a different health system, ethnicity and care setting.
+- **The gap to gradient boosting shrinks** from +0.62 to +1.82 on MIMIC to an interval
+  that includes zero in all three analyses (exploratory, as pre-specified). Pooled
+  RMSE: mechanistic reference 10.88, gradient boosting 10.72, hybrid 10.60.
+- **Against the KFRE** the mechanistic reference is not distinguishable (AUC 0.889 vs
+  0.871, 418 visits, 85 events). The covariate mixed model (0.916; +0.016 to +0.080)
+  and the last observed value (0.910; +0.016 to +0.065) do beat it.
+- **A stable outpatient cohort is easy for the naive forecast**: the last observed
+  value is close to every model at 1 year (RMSE 9.12 vs 8.88–9.08) and has the best AUC
+  for eGFR < 30 (0.950 vs 0.933 for the mechanistic reference). Its advantage fades at
+  3 years (14.13 vs 13.32), where it also over-predicts by 7 mL/min/1.73 m². The
+  covariate mixed model is the most accurate at 1 year (8.88) but falls behind even the
+  last observed value at 3 years (14.98).
+- Limits: one hospital, 2 years of observed window then ≤ 3 years of follow-up;
+  UACR and HbA1c are coarse or absent; treatments are not modelled.
+
 ### Honest limits
 
 - **`q` is essentially unidentifiable from routine data** (R² ≈ 0.0) — and no
@@ -736,7 +785,7 @@ as in the trials.
 The run writes `results/insilico_trial_report.md`.
 
 ```bash
-python -m pytest tests -q      # 212 tests
+python -m pytest tests -q      # 214 tests
 ```
 
 ---
@@ -800,6 +849,7 @@ nephroq/
 │   ├── make_synthetic_cohort.py # public synthetic cohort in the MIMIC loader format (CI)
 │   ├── population_prior.py     # empirical-Bayes population prior over the NPE draws
 │   ├── validate_mimic_patients.py # patient-level validation on MIMIC-IV (16 methods, composite event vs KFRE)
+│   ├── validate_external.py    # frozen MIMIC-IV components scored on the Thai outpatient cohort
 │   ├── hazard_shape_check.py   # alternative hazard shapes: MIMIC forecasts vs trial placebo slopes
 │   ├── patient_state.py        # longitudinal PatientState / Visit (with provenance)
 │   ├── clinical_data.py        # load CSV/TSV → PatientState; missingness, quality flags
@@ -809,7 +859,7 @@ nephroq/
 │   ├── uncertainty.py          # five-source predictive-uncertainty decomposition
 │   ├── clinical_outputs.py     # KDIGO risk probabilities, category times, referral flag
 │   └── clinical_safety.py      # when NOT to trust the twin (safety verdicts)
-├── tests/                      # 212 tests
+├── tests/                      # 214 tests
 ├── docs/
 │   ├── MODEL_DOCUMENTATION.md  # mathematical specification
 │   ├── TRIAL_DATA_PROVENANCE.md# every trial value, its source, verification status
@@ -837,9 +887,10 @@ component testable and the whole system auditable.
 Read before citing. These are not boilerplate.
 
 - **Not validated on a prospective clinical cohort.** Trial anchoring is
-  aggregate-level; that is not patient-level external validation. External
-  validation against CRIC is scaffolded (`external_validation.py`), but the
-  patient-level check is pending the individual-level trajectories. The
+  aggregate-level. The one patient-level external validation is retrospective, on
+  537 Thai outpatients with diabetes from a single hospital (see *External
+  validation on a Thai outpatient CKD cohort*). External validation against CRIC is
+  scaffolded (`external_validation.py`), pending the individual-level trajectories. The
   population-level check compares against CRIC's **published** diabetic-subgroup
   slope (−2.7 mL/min/1.73 m²/yr, AJKD 2020); it locates CRIC relative to the
   calibrated regime and is not a pass/fail validation of the twin.
@@ -868,7 +919,7 @@ the uncertainty band now decomposes five sources into a genuine predictive inter
 
 NephroQ is at **TRL 4** — components validated in a controlled setting: the
 integrated system runs, is calibrated on MIMIC-IV, passes a falsifiable in-silico
-trial replication, and is covered by 212 tests. It is **not** TRL 5: that requires
+trial replication, and is covered by 214 tests. It is **not** TRL 5: that requires
 validation on real data from the target population, which is exactly what the
 pending CRIC individual-level data (and, later, an IMSS-like cohort) would provide.
 Every calibration ships with a `research use — not prospectively validated` label.

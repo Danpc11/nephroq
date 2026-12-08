@@ -37,3 +37,22 @@ def test_thai_loader_matches_the_mimic_cohort_format(tmp_path):
     assert len(patients) > 0 and all("1y" in p["future"] or "3y" in p["future"] for p in patients)
     m = ve.load_thai(tmp_path, dm_only=False, uacr_mode="missing")
     assert m.patient_id.nunique() == 30 and m.uacr.isna().all()
+
+
+def test_external_pipeline_reports_with_an_empty_horizon(tmp_path):
+    """Frozen components score the external cohort; a horizon without visits (the Thai
+    follow-up ends before 5 years) must not break the report or the figure."""
+    import personalize as pz
+    from test_validate_mimic import _synthetic_cohort
+    mimic, groups = _synthetic_cohort()
+    pfile = tmp_path / "patients.csv.gz"
+    groups.to_csv(pfile, index=False)
+    thai = ve.load_thai(_thai_files(tmp_path, n=60))
+    df, tables, ev, ci, meta = ve.run_external(
+        mimic, thai, str(pfile), n_boot=30, verbose=False, mlp=pz.train(n_train=600, save=False),
+        prior_boot=2, train_draws=50, npe_kwargs=dict(n_train=3000, epochs=1, save=False))
+    assert meta["n_test"] == len(set(df.pid)) and "5y" not in set(df.horizon)
+    assert np.isfinite(tables["all"]["npe_qpool_drift"]["rmse"])
+    text = vm.report(tables, ev, ci, meta)
+    assert text.startswith("# External validation") and "Horizon 5y" not in text and "| nan |" not in text
+    vm.plot(df, tables, str(tmp_path / "ext.png"))

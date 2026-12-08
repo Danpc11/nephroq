@@ -33,6 +33,15 @@ THAI_SOURCE = ("Thai outpatient CKD cohort (Thammasat University Hospital, 2018-
                "Anumas et al. 2025, doi 10.1080/0886022X.2025.2593732)")
 
 
+UACR_NOTE = {
+    "category": ("UACR is not measured in this cohort: each patient's albuminuria category is "
+                 "mapped to a representative value (A1 10, A2 95, A3 600 mg/g), so the last "
+                 "column (UACR not imputed) equals the middle one."),
+    "missing": ("UACR is treated as missing and imputed with the MIMIC-IV training median for "
+                "every patient, so the last column (UACR measured) is empty."),
+}
+
+
 def load_thai(folder, dm_only=True, uacr_mode="category"):
     """The two published csv files -> a cohort table in the MIMIC loader's format.
     uacr_mode "category" maps A1/A2/A3 to representative values; "missing" leaves
@@ -61,7 +70,8 @@ def load_thai(folder, dm_only=True, uacr_mode="category"):
 
 
 def run_external(mimic_cohort, ext_cohort, patients_csv=None, seed=0, n_boot=1000,
-                 verbose=True, title="External validation", source="", **fit_kw):
+                 verbose=True, title="External validation", source="", uacr_note=None,
+                 **fit_kw):
     patients, _ = vm.build_patients(mimic_cohort)
     is_test, split = vm.split_patients(patients, patients_csv, seed=seed)
     train = [p for p, z in zip(patients, is_test) if not z]
@@ -69,6 +79,7 @@ def run_external(mimic_cohort, ext_cohort, patients_csv=None, seed=0, n_boot=100
     ext, excl = vm.build_patients(ext_cohort, reasons=reasons)
     if len(ext) < 20:
         raise ValueError(f"only {len(ext)} eligible external patients")
+    n_imputed_ext = {k: int(sum(not np.isfinite(p[k]) for p in ext)) for k in vm.COV_RANGES}
     cov_medians, n_imputed = vm.impute_covariates(train, ext)
     if verbose:
         print(f"MIMIC-IV training patients: {len(train)} ({split}); external eligible: "
@@ -88,6 +99,7 @@ def run_external(mimic_cohort, ext_cohort, patients_csv=None, seed=0, n_boot=100
         excl=excl, split=(f"external: all components learned on the {len(train)} MIMIC-IV "
                           f"training patients ({split}) and frozen; scored on {source}"),
         n_train=len(train), n_test=len(ext), cov_medians=cov_medians, n_imputed=n_imputed,
+        n_imputed_ext=n_imputed_ext,
         noise=dict(scale=scale, df=df_, sd=vm._noise_sd_equivalent(scale, df_),
                    n_pairs=c["n_pairs"], fixed=False),
         composite=composite, deviation=c["dev"], deviation_qpool=c["dev_qpool"],
@@ -104,6 +116,8 @@ def run_external(mimic_cohort, ext_cohort, patients_csv=None, seed=0, n_boot=100
         ess=float(df.loc[df.method == "npe_eb", "ess"].mean()),
         selection=vm.selection_table(ext_cohort, reasons, None),
         provenance=vm.provenance(ext_cohort, c["nets"], seed))
+    if uacr_note:
+        meta["uacr_note"] = uacr_note
     return df, tables, ev, ci, meta
 
 
@@ -134,7 +148,7 @@ if __name__ == "__main__":
           if a.quick else dict(n_boot=a.n_boot, prior_boot=a.prior_boot))
     df, tables, ev, ci, meta = run_external(
         mimic, thai, a.patients, title="External validation on a Thai outpatient CKD cohort",
-        source=src, **kw)
+        source=src, uacr_note=UACR_NOTE[a.uacr], **kw)
     base = f"external_validation_thai{a.tag}"
     df.to_csv(os.path.join(RESULTS, base + "_rows.csv"), index=False)
     text = vm.report(tables, ev, ci, meta)

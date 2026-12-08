@@ -1100,6 +1100,17 @@ def _ci(x, scale=1.0, fmt="{:+.2f}"):
     return f"{fmt.format(scale * lo)} to {fmt.format(scale * hi)}"
 
 
+def _f3(v):
+    """Three decimals, or a dash when undefined (e.g. an AUC in a group without events)."""
+    return "—" if v is None or not np.isfinite(v) else f"{v:.3f}"
+
+
+def _horizons_with_visits(tables):
+    """Horizons that have at least one scored visit (an external cohort's follow-up may
+    end before the longest horizon)."""
+    return [h for h in HORIZONS if any(r.get("n", 0) for r in tables.get(h, {}).values())]
+
+
 def report(tables, ev, ci, meta):
     L = [f"# {meta.get('title', 'Patient-level validation on MIMIC-IV')}\n"]
     L.append(f"Cohort: {meta['n_cohort']} patients in the loader output; eligible "
@@ -1114,7 +1125,9 @@ def report(tables, ev, ci, meta):
                  f"from the observed window only; values missing there or imputed by the "
                  f"loader were replaced by training-patient medians "
                  f"({ {k: round(v, 2) for k, v in meta['cov_medians'].items()} }; "
-                 f"values imputed: {meta['n_imputed']}).\n")
+                 f"values imputed, training + test: {meta['n_imputed']}"
+                 + (f"; in the external cohort: {meta['n_imputed_ext']}"
+                    if "n_imputed_ext" in meta else "") + ").\n")
         has_d = any("died" in r for r in sel)
         L.append("| Group | Patients | Mean age at index | Female | Median first eGFR | "
                  "Median follow-up (y) |" + (" Recorded death |" if has_d else ""))
@@ -1171,7 +1184,7 @@ def report(tables, ev, ci, meta):
         L.append("Covariate mixed model (training patients, covariates centred): "
                  + ", ".join(f"{n} {b:+.3f}" for n, b in zip(names, lc["beta"]))
                  + f"; random-effect covariance {lc['D']}; residual variance {lc['sigma2']}.\n")
-    for h in list(HORIZONS) + ["all"]:
+    for h in _horizons_with_visits(tables) + ["all"]:
         title = "All horizons pooled" if h == "all" else f"Horizon {h} after the last observed visit"
         n = next(iter(tables[h].values()))["n"]
         L.append(f"## {title} (n = {n} patient-visits)\n")
@@ -1189,7 +1202,7 @@ def report(tables, ev, ci, meta):
              "of predicted and observed eGFR, (Kendall τ + 1)/2. Their external validation "
              "(DIACORE, type 2 diabetes, one baseline eGFR): R² 0.70 → 0.58 and C 0.83 → 0.79 "
              "from year 2 to year 5, calibration slope 1.09–1.13.\n")
-    hs = list(HORIZONS)
+    hs = _horizons_with_visits(tables)
     L.append("| Method | " + " | ".join(f"R² {h}" for h in hs) + " | "
              + " | ".join(f"Slope {h}" for h in hs) + " | " + " | ".join(f"C {h}" for h in hs) + " |")
     L.append("|---|" + "---|" * (3 * len(hs)))
@@ -1214,7 +1227,7 @@ def report(tables, ev, ci, meta):
     L.append("| Method | Visits | Events | AUC | Brier |")
     L.append("|---|---|---|---|---|")
     for m, r in ev.items():
-        L.append(f"| {LABELS[m]} | {r['n']} | {r['events']} | {r['auc']:.3f} | {r['brier']:.3f} |")
+        L.append(f"| {LABELS[m]} | {r['n']} | {r['events']} | {_f3(r['auc'])} | {_f3(r['brier'])} |")
     cp = meta.get("composite")
     if cp:
         L.append("\n## Composite event: eGFR fallen ≥ 40 % from the last observed value, or < 15, "
@@ -1222,8 +1235,9 @@ def report(tables, ev, ci, meta):
         L.append("The published comparator is the original 4-variable Kidney Failure Risk Equation "
                  "(age, sex, eGFR, UACR; hazard ratios of Tangri et al. 2016), evaluated at the end of "
                  "the observed window and used as a ranking only (AUC), because its outcome is kidney "
-                 "failure, not this composite, and its baseline survival is not applied. Most UACR "
-                 "values are imputed with the training median; the last column keeps only measured ones.\n")
+                 "failure, not this composite, and its baseline survival is not applied. "
+                 + meta.get("uacr_note", "Most UACR values are imputed with the training median; "
+                            "the last column keeps only measured ones.") + "\n")
         names = (("all", "All"), ("egfr_lt60", "Last eGFR < 60"),
                  ("egfr_lt60_uacr_measured", "Last eGFR < 60, UACR measured"))
         L.append("| Method | " + " | ".join(f"{n} AUC | {n} Brier" for _, n in names) + " |")
@@ -1231,10 +1245,10 @@ def report(tables, ev, ci, meta):
         L.append("| Visits (events) | " + " | ".join(f"{cp[g]['n']} ({cp[g]['events']}) | —"
                                                     for g, _ in names) + " |")
         L.append("| KFRE, 4-variable (linear predictor) | " + " | ".join(
-            f"{cp[g]['kfre_auc']:.3f} | —" for g, _ in names) + " |")
+            f"{_f3(cp[g]['kfre_auc'])} | —" for g, _ in names) + " |")
         for m in [m for m in METHODS if m in cp["all"]]:
             L.append(f"| {LABELS[m]} | " + " | ".join(
-                f"{cp[g][m]['auc']:.3f} | {cp[g][m]['brier']:.3f}" for g, _ in names) + " |")
+                f"{_f3(cp[g][m]['auc'])} | {_f3(cp[g][m]['brier'])}" for g, _ in names) + " |")
         if cp.get("delta_auc_vs_kfre"):
             L.append("\nAUC(method) − AUC(KFRE), last eGFR < 60, patient bootstrap 95 % CI: "
                      + "; ".join(f"{LABELS[m]} {_ci(v, 1, '{:+.3f}')}"
@@ -1304,8 +1318,8 @@ def plot(df, tables, path):
            "npe": "#9ecae1", "npe_eb": "#6baed6", "npe_pop": "#4292c6", "npe_dev": "#0072B2",
            "npe_dev_qfix": "#08306b", "npe_qpool": "#41ab5d", "npe_qpool_drift": "#00441b", "lmm_cov": "#7a0177", "hybrid": "#000000", "ols": "#E69F00", "theil_sen": "#F0E442", "lmm_eb": "#CC79A7",
            "gbm": "#009E73"}
-    fig, ax = plt.subplots(1, 2, figsize=(7.2, 2.6))
-    hs = list(HORIZONS)
+    fig, ax = plt.subplots(1, 2, figsize=(7.2, 3.6))
+    hs = _horizons_with_visits(tables)
     w = 0.85 / len(methods)
     for k, m in enumerate(methods):
         ax[0].bar(np.arange(len(hs)) + (k - len(methods) / 2 + 0.5) * w,
@@ -1314,7 +1328,6 @@ def plot(df, tables, path):
     ax[0].set_xlabel("horizon after the last observed visit")
     ax[0].set_ylabel("RMSE (mL/min/1.73 m²)")
     ax[0].set_title("a  forecast error on held-out visits", loc="left", fontsize=7)
-    ax[0].legend(frameon=False, fontsize=4.5)
     for m in methods:
         d = df[df.method == m]
         if "hit_0.9" in d and d["hit_0.9"].notna().all():
@@ -1324,7 +1337,9 @@ def plot(df, tables, path):
     ax[1].set_xlabel("nominal coverage")
     ax[1].set_ylabel("empirical coverage")
     ax[1].set_title("b  interval calibration", loc="left", fontsize=7)
-    fig.tight_layout()
+    h, lab = ax[0].get_legend_handles_labels()
+    fig.legend(h, lab, loc="lower center", ncol=3, frameon=False, fontsize=4.5)
+    fig.tight_layout(rect=(0, 0.24, 1, 1))
     fig.savefig(path)
     plt.close(fig)
 
