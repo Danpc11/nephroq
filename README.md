@@ -534,6 +534,12 @@ boosting and the hybrid, are recorded as amendments in the plan (v0.20.4).
   boosting at last eGFR < 30 (Δ −1.98, −3.15 to −0.83; same direction on MIMIC-IV,
   −0.51, −2.16 to +0.91); CIs unadjusted for ~25 comparisons. Two thirds of the
   largest errors are shared by every method: abrupt changes no forecast anticipates.
+- **Clinical utility** (decision curves, not pre-specified; `results/decision_curve_*.md`):
+  for the composite event every forecasting method has positive net benefit over treating
+  everyone or no one at 1 year (Thai, 10 % threshold: +5.4 per 100 visits, +4.2 to +6.3),
+  and none beats another or a KFRE recalibrated in-sample. The mechanistic event
+  probabilities are the best calibrated in the large (observed/expected 0.87–1.29), while
+  gradient boosting under-predicts the Thai composite events (1.61 and 2.09).
 - Limits: one hospital, 2 years of observed window then ≤ 3 years of follow-up;
   UACR and HbA1c are coarse or absent; treatments are not modelled.
 
@@ -544,6 +550,7 @@ are gathered in **[`docs/RESULTS_REPORT.md`](docs/RESULTS_REPORT.md)**:
 ```bash
 cd src
 python subgroup_failure.py --rows RUN_rows.csv --thai-dir /path/to/thai_repo --tag thai
+python decision_curve.py --rows "MIMIC-IV=M_rows.csv" "Thai cohort=T_rows.csv"
 python manuscript_figures.py --mimic-rows M_rows.csv --mimic-cohort ../data/_mimic_cohort.tsv \
     --thai-rows T_rows.csv --thai-dir /path/to/thai_repo --out ../results/figures
 ```
@@ -833,7 +840,7 @@ as in the trials.
 The run writes `results/insilico_trial_report.md`.
 
 ```bash
-python -m pytest tests -q      # 218 tests
+python -m pytest tests -q      # 221 tests
 ```
 
 ---
@@ -900,6 +907,7 @@ nephroq/
 │   ├── validate_external.py    # frozen MIMIC-IV components scored on the Thai outpatient cohort
 │   ├── subgroup_failure.py     # subgroup (bias) and failure analysis of a finished validation
 │   ├── manuscript_figures.py   # manuscript figures 1–4 and figure_numbers.json
+│   ├── decision_curve.py       # decision-curve analysis and event-probability calibration (Figure 5)
 │   ├── hazard_shape_check.py   # alternative hazard shapes: MIMIC forecasts vs trial placebo slopes
 │   ├── patient_state.py        # longitudinal PatientState / Visit (with provenance)
 │   ├── clinical_data.py        # load CSV/TSV → PatientState; missingness, quality flags
@@ -909,7 +917,7 @@ nephroq/
 │   ├── uncertainty.py          # five-source predictive-uncertainty decomposition
 │   ├── clinical_outputs.py     # KDIGO risk probabilities, category times, referral flag
 │   └── clinical_safety.py      # when NOT to trust the twin (safety verdicts)
-├── tests/                      # 218 tests
+├── tests/                      # 221 tests
 ├── docs/
 │   ├── MODEL_DOCUMENTATION.md  # mathematical specification
 │   ├── TRIAL_DATA_PROVENANCE.md# every trial value, its source, verification status
@@ -970,7 +978,7 @@ the uncertainty band now decomposes five sources into a genuine predictive inter
 
 NephroQ is at **TRL 4** — components validated in a controlled setting: the
 integrated system runs, is calibrated on MIMIC-IV, passes a falsifiable in-silico
-trial replication, and is covered by 218 tests. It is **not** TRL 5: that requires
+trial replication, and is covered by 221 tests. It is **not** TRL 5: that requires
 validation on real data from the target population, which is exactly what the
 pending CRIC individual-level data (and, later, an IMSS-like cohort) would provide.
 Every calibration ships with a `research use — not prospectively validated` label.

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nephroq"
-version = "0.20.4"
+version = "0.20.5"
 description = "A mechanistic digital twin for type 2 diabetes -> chronic kidney disease progression"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -49,7 +49,7 @@ addopts = "-q"
 package-dir = { "" = "src" }
 py-modules = [
     "acute_events", "audit_calibration", "benchmark_posterior", "calibrate_mimic",
-    "clinical_data", "clinical_outputs", "clinical_safety", "digital_twin", "dynamics_regimes",
+    "clinical_data", "clinical_outputs", "clinical_safety", "decision_curve", "digital_twin", "dynamics_regimes",
     "egfr_measurement", "external_validation", "fast_sim", "hazard_shape_check", "i18n", "insilico_trial",
     "make_synthetic_cohort", "manuscript_figures", "measurement_strategy", "mimic_loader", "model_core", "mvp_calibration",
     "npe_posterior", "outputs", "patient_state", "personalize", "plot_cric_validation",

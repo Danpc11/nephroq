@@ -62,6 +62,13 @@ mechanistic model.
    every other method: they are unpredictable changes in the data, not a defect specific to
    the mechanistic model. Coverage falls to 78–83 % in MIMIC-IV patients with HbA1c ≥ 9 %,
    Black patients and Medicaid patients (all methods under-cover there).
+8. **Clinical utility: useful, and as useful as the alternatives.** In decision-curve
+   analysis of the composite event its net benefit exceeds treating everyone or no one from
+   10 % to 30 % threshold risk at 1 year in both cohorts (Thai, 10 %: +5.4 per 100 visits,
+   +4.2 to +6.3), and does not differ from gradient boosting, the hybrid or a KFRE
+   recalibrated in the scored cohort itself. Its event probabilities are the best calibrated
+   in the large (observed/expected 0.87–1.29; Thai 1 year 0.99), whereas gradient boosting
+   and the hybrid under-predict events (1.28–2.09) (section 7.1).
 
 **What the manuscript can claim.** A trial-calibrated mechanistic digital twin, personalised
 per patient by amortised Bayesian inference, forecasts individual eGFR on real, irregular
@@ -319,6 +326,58 @@ depends on the drift and the deviation variance, both fitted for eGFR level, not
 falls. GB and hybrid event probabilities carry Monte Carlo noise of about ±0.01 AUC (audit
 F12).
 
+### 7.1 Decision-curve analysis and calibration of event probabilities
+
+Source: `results/decision_curve_{mimic,thai}.md`, Figure 5 (`src/decision_curve.py`). Net
+benefit = TP/n − FP/n × pt/(1 − pt) ([Vickers & Elkin 2006](https://doi.org/10.1177/0272989X06295361)),
+per 100 visits; "default" = the better of treating everyone and treating no one. Same
+populations as section 7 for the composite (last eGFR < 60); the KFRE is turned into a
+probability by a logistic regression of the event on its linear predictor **fitted in the
+scored cohort**, which favours the KFRE. Not pre-specified.
+
+Net benefit × 100 of the mechanistic reference, and its difference from the default and
+from gradient boosting (95 % CI), composite event:
+
+| Cohort, horizon (prevalence) | pt | Mechanistic | Δ vs default | Δ vs GB | Δ vs KFRE (in-sample) |
+|---|---|---|---|---|---|
+| MIMIC-IV 1 y (13.7 %) | 10 % | 7.84 | +3.70 (+1.38 to +5.63) | −0.47 (−1.96 to +1.16) | +1.02 (−0.62 to +2.47) |
+| | 20 % | 5.56 | +5.56 (+2.37 to +8.74) | −0.49 (−2.12 to +1.47) | −0.00 (−1.88 to +1.80) |
+| MIMIC-IV 3 y (19.9 %) | 10 % | 10.05 | −0.90 (−4.74 to +2.21) | −2.37 (−5.31 to +0.90) | +0.00 (−2.29 to +2.29) |
+| | 20 % | 6.62 | +6.62 (−0.19 to +9.56) | −2.57 (−7.35 to +2.21) | −0.92 (−5.34 to +3.49) |
+| Thai 1 y (16.4 %) | 10 % | 12.50 | +5.38 (+4.17 to +6.34) | −1.09 (−2.82 to +0.70) | −0.82 (−2.08 to +0.69) |
+| | 20 % | 11.82 | +11.82 (+7.52 to +15.62) | +0.00 (−1.27 to +1.66) | +0.10 (−1.56 to +1.86) |
+| Thai 3 y (26.5 %) | 10 % | 19.00 | +0.62 (−2.13 to +2.68) | +4.53 (+0.89 to +8.71) | −0.34 (−3.02 to +2.13) |
+| | 20 % | 13.73 | +5.56 (−0.31 to +10.49) | +3.55 (−0.31 to +7.72) | −1.39 (−5.25 to +2.16) |
+
+Calibration of the composite-event probabilities, observed/expected events (calibration
+slope):
+
+| | Mechanistic | Hybrid | GB | Covariate LMM | Last value |
+|---|---|---|---|---|---|
+| MIMIC-IV 1 y | 1.09 (1.09) | 1.28 (1.32) | 1.39 (1.13) | 0.68 (0.81) | 0.87 (1.19) |
+| MIMIC-IV 3 y | 0.87 (0.84) | 1.29 (1.33) | 1.43 (1.47) | 0.50 (0.69) | 0.96 (1.37) |
+| Thai 1 y | 0.99 (2.10) | 1.31 (2.11) | 1.61 (2.16) | 0.68 (2.15) | 0.80 (2.47) |
+| Thai 3 y | 1.29 (1.09) | 1.68 (1.62) | 2.09 (1.13) | 0.68 (1.09) | 1.03 (1.55) |
+
+- **Every forecasting method is clinically useful over a wide range of thresholds** at
+  1 year; at 3 years, where events are common (20–27 %), treating everyone is a strong
+  default below a 10 % threshold and no method beats it there.
+- **No method is more useful than another**, except gradient boosting's lower net benefit on
+  the Thai cohort at 3 years (its probabilities under-predict events by half: O/E 2.09).
+- **The mechanistic model's event probabilities transport best in the large**: O/E within
+  0.87–1.29 in both cohorts, while the data-driven models trained on MIMIC-IV under-predict
+  the composite in the Thai cohort (GB 1.61 and 2.09). This is a property a decision tool
+  needs and the main argument for the mechanistic probabilities.
+- Calibration slopes of ≈ 2.1 for every method on the Thai cohort at 1 year mean the
+  probabilities are too narrow there (risk is more spread out than predicted); the
+  ordering of patients, not just their average risk, is where every model loses.
+- eGFR < 30 (secondary; `results/decision_curve_*.md`): the mechanistic model's net benefit
+  is above the default at 5–20 % thresholds in both cohorts and does not differ from GB except
+  a small deficit on the Thai cohort at 10 % (−0.35, −0.60 to −0.12). On MIMIC-IV at 3 years
+  its probabilities are too extreme (slope 0.43), with negative net benefit at 30 %.
+- The last value's event probabilities come from the training patients' empirical changes
+  (last value + a resampled observed change), so its curve is not that of a naive rule.
+
 ---
 
 ## 8. Sensitivity analyses (Thai cohort, seed 0)
@@ -494,7 +553,9 @@ unstable), not a better point forecast. In all 1 218 Thai patients the pattern i
     and the data split is fixed.
 13. **The level-dependent drift** was learned on MIMIC-IV and slightly worsens the external
     cohort (+0.10).
-14. **Monte Carlo noise in event probabilities** of GB and hybrid (shared random stream;
+14. **Decision-curve analysis was not pre-specified**, uses 27–43 events per cell, and gives
+    the KFRE an in-sample recalibration; it shows usefulness, not a ranking.
+15. **Monte Carlo noise in event probabilities** of GB and hybrid (shared random stream;
     audit F12): ±0.01 AUC, inside every CI reported.
 
 ---
@@ -518,20 +579,20 @@ unstable), not a better point forecast. In all 1 218 Thai patients the pattern i
 | Robustness to training randomness | §9 |
 | Limitations | §12 |
 | Data and code availability (MIMIC credentialed access; Thai public files without licence; code MIT on GitHub, Zenodo DOI) | README, `CITATION.cff` |
-| Clinical utility (decision curve) | **Not done**: candidate addition before submission |
+| Clinical utility (decision curve, calibration of event probabilities) | §7.1, Figure 5 |
 | Intended use and human oversight (research tool, not a medical device) | README "Honest limits", `src/clinical_safety.py` |
 
 *npj Digital Medicine* editorial criteria ([Kakarmath et al. 2020](https://doi.org/10.1038/s41746-020-00336-w)):
 external validation (yes, frozen model, other country), comparison with clinically used
 baselines (KFRE, last value), calibration (yes), subgroup performance (yes), code availability
-(yes), reproducibility across seeds (yes). Missing: prospective or clinician-facing
-evaluation, decision-curve analysis.
+(yes), reproducibility across seeds (yes), decision-curve analysis (yes). Missing:
+prospective or clinician-facing evaluation.
 
 ---
 
 ## 14. Figures and captions
 
-Files in `results/figures/` (PNG, 400 dpi, 179–182 mm wide); every plotted number in
+Files in `results/figures/` (PNG, 400 dpi, 175–182 mm wide); every plotted number in
 `figure_numbers.json`.
 
 **Figure 1 | Study design.** The mechanistic model (nephron mass with a hazard calibrated on
@@ -567,6 +628,15 @@ among visits whose last observed eGFR was < 60, within each horizon (filled: 1 y
 3 years); patient-bootstrap 95 % CIs. Visits (events): MIMIC-IV 306 (42) and 136 (27); Thai
 256 (42) and 162 (43). Right of zero = better than the KFRE.
 
+**Figure 5 | Clinical utility of forecasts of the composite kidney event.** Net benefit
+(true positives per 100 visits, net of false positives weighted by the threshold odds) against
+the threshold probability at which a clinician would act, for a ≥ 40 % eGFR fall from the last
+observed value or eGFR ≤ 15 at a held-out visit, among visits whose last observed eGFR was
+< 60; **a, b** MIMIC-IV temporal test at 1 and 3 years, **c, d** Thai cohort. Grey: treat
+all; black line at zero: treat none; dashed: 4-variable KFRE turned into a probability by
+logistic regression in the same cohort (optimistic for the KFRE). Visits (events) in the
+panel titles.
+
 Supplementary candidates: the per-run figures `results/mimic_patient_validation.png` and
 `results/external_validation_thai*.png` (all 19 methods), the seed table (§9) and the
 subgroup tables.
@@ -601,6 +671,7 @@ subgroup tables.
 - Gregorich M, et al. Individual-specific prediction of future eGFR in people with type 2 diabetes. JAMA Netw Open 2023. [doi:10.1001/jamanetworkopen.2023.1870](https://doi.org/10.1001/jamanetworkopen.2023.1870)
 - Collins GS, et al. TRIPOD+AI statement. BMJ 2024. [doi:10.1136/bmj-2023-078378](https://doi.org/10.1136/bmj-2023-078378)
 - Kakarmath S, et al. Best practices for authors of healthcare-related AI manuscripts. npj Digit Med 2020. [doi:10.1038/s41746-020-00336-w](https://doi.org/10.1038/s41746-020-00336-w)
+- Vickers AJ, Elkin EB. Decision curve analysis: a novel method for evaluating prediction models. Med Decis Making 2006. [doi:10.1177/0272989X06295361](https://doi.org/10.1177/0272989X06295361)
 - Johnson A, et al. MIMIC-IV (version 3.1). PhysioNet. [doi:10.13026/hxp0-hg59](https://doi.org/10.13026/hxp0-hg59)
 - Trial sources for CREDENCE, DAPA-CKD and EMPA-KIDNEY: as cited in `README.md` ("Where the
   parameters come from").
@@ -615,7 +686,6 @@ subgroup tables.
   calibrated, reproducible forecasting with treatment counterfactuals at accuracy equal to
   machine learning externally and better than the last value; not superiority over machine
   learning. State Amendment 3 and its timing in the Methods.
-- Decision-curve analysis for the composite event (would answer the clinical-utility item).
 - A second external cohort (CANVAS through YODA: the request must be made by the authors).
 - Group-specific deviation terms if the under-coverage in Black, Medicaid and HbA1c ≥ 9 %
   patients is to be addressed rather than disclosed.

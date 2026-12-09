@@ -2,6 +2,21 @@
 
 Notable fixes and changes to NephroQ, driven by several rounds of detailed code review. For currently open limitations, see the **Limitations** section of the [README](../README.md).
 
+## Round 40 — decision-curve analysis and calibration of event probabilities (v0.20.5)
+
+- `src/decision_curve.py`: net benefit (Vickers & Elkin 2006) of the composite event (last
+  eGFR < 60; primary) and of eGFR < 30 (secondary), within each horizon, against treat-all,
+  treat-none, the other forecasting methods and the 4-variable KFRE recalibrated in the scored
+  cohort (optimistic for the KFRE); calibration of the event probabilities (observed/expected,
+  calibration intercept and slope); patient-bootstrap CIs at 5, 10, 20 and 30 % thresholds.
+  Not pre-specified. Reports `results/decision_curve_{mimic,thai}.md`, Figure 5.
+- Result: every forecasting method is useful at 1 year (Thai, 10 %: mechanistic +5.4 per 100
+  visits over the default, +4.2 to +6.3) and none is more useful than another, the KFRE
+  included; the mechanistic event probabilities are the best calibrated in the large
+  (O/E 0.87–1.29), while gradient boosting under-predicts composite events (1.39–2.09).
+- Results report §7.1, Figure 5 caption, TRIPOD+AI clinical-utility item; tests for net benefit,
+  calibration and the analysis (221 tests).
+
 ## Round 39 — audit of the validation, subgroups, failures, figures and results report (v0.20.4)
 
 - **Two errors that changed numbers, found by a full audit and corrected; every run repeated.**
