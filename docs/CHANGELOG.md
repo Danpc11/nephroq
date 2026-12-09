@@ -2,6 +2,61 @@
 
 Notable fixes and changes to NephroQ, driven by several rounds of detailed code review. For currently open limitations, see the **Limitations** section of the [README](../README.md).
 
+## Round 39 — audit of the validation, subgroups, failures, figures and results report (v0.20.4)
+
+- **Two errors that changed numbers, found by a full audit and corrected; every run repeated.**
+  (1) Gradient boosting and the hybrid recalibrated their intervals with cross-validation folds
+  drawn by row; a training patient's horizons share the window features, so the out-of-fold
+  residuals leaked and the intervals were too narrow. Folds are now drawn by patient
+  (`_fit_boosting(groups=...)`); point forecasts are unchanged. (2) The ΔAUC versus the KFRE
+  pooled all horizons, although the KFRE gives a patient one score for every horizon: this
+  favoured every method. The comparison is now made within each horizon (primary); the pooled
+  number is kept as pre-specified and marked as biased. **The v0.20.3 statement that the
+  mechanistic model is "not distinguishable, with others better than the KFRE" is replaced by:
+  comparable to the KFRE within each horizon** (Thai 1 y +0.008, −0.018 to +0.029; 3 y −0.028,
+  −0.105 to +0.053).
+- Horizons with fewer than 10 composite events are left out of the per-horizon comparison
+  (MIMIC-IV 5 y had 2 events and printed AUCs of 0.14–1.00).
+- The NPE weight cache was keyed without the seed, so a seed run would have reused the seed-0
+  networks; seeds ≠ 0 now retrain without caching. `--seed` added to both validation scripts;
+  seeds 1 and 2 run on MIMIC-IV and the Thai cohort.
+- **Subgroup and failure analysis** (`src/subgroup_failure.py`, `results/subgroup_failure_*.md`):
+  accuracy, bias and coverage by sex, age, last eGFR, albuminuria, HbA1c, slope, variability,
+  visits, race, insurance and treatment, with patient-bootstrap CIs of the RMSE difference
+  mechanistic − gradient boosting; cells < 10 suppressed and small categories pooled so that no
+  suppressed count can be recovered; the 10 % largest errors described and compared across
+  methods.
+- **Manuscript figures** (`src/manuscript_figures.py`, `results/figures/`, every plotted value
+  in `figure_numbers.json`): study design, accuracy and calibration, subgroups, composite event
+  against the KFRE; 183 mm wide.
+- **The pre-specified mechanistic reference was not reproducible across training seeds.**
+  With seed 1 the empirical-Bayes population mean of `q` came out at 2.89 instead of ≈ 1.95 and
+  the reference's RMSE rose from 15.69 to 19.45 (MIMIC-IV) and 10.88 to 13.05 (Thai). A
+  multi-start EM experiment on the training patients showed that each network gives one
+  answer (not a local optimum) and that fitting `q` gains ≈ 0.08 nats per patient: `q` is not
+  identifiable from routine eGFR. **Amendment 3** (plan, before any result of it): new methods
+  `npe_qtrial` / `npe_qtrial_drift` take `q` from the trial calibration (1.52) with their own
+  network, deviation and drift; `npe_qtrial_drift` is the manuscript reference, the
+  pre-specified variant is still reported. Over seeds 0–2 the new reference's RMSE is
+  15.10–15.18 (MIMIC-IV) and 10.63–10.72 (Thai). It trails gradient boosting on MIMIC-IV
+  (+0.62, +0.16 to +1.10), equals it on the Thai cohort (−0.00, −0.46 to +0.41) and beats the
+  last observed value on MIMIC-IV (−0.95, −1.62 to −0.34). `subgroup_failure.py` and
+  `manuscript_figures.py` take `--ref`; reports, figures and subgroup analyses regenerated;
+  seed reports in `results/seeds/`.
+- **Results report** (`docs/RESULTS_REPORT.md`): cohorts, methods, every result with CIs, the
+  pre-specified questions (registered answers and amended reference) and amendments,
+  sensitivity analyses, seeds, subgroups, failures, limitations, TRIPOD+AI mapping, figure
+  captions, audit log (F1–F13). It states plainly that the mechanistic model is not more
+  accurate than gradient boosting, and that the reference was amended after the pre-specified
+  variant's seed results were seen.
+- Known and disclosed, not changed: all methods in `predict_patient` share one random stream,
+  so adding the new methods moved the Monte Carlo event probabilities of gradient boosting and
+  the hybrid (composite AUC ≤ 0.012; RMSE unchanged).
+- Report wording: bias sign defined once, Δcoverage has no better sign, KFRE cited as Tangri
+  2011 (derivation) and 2016 (validation).
+- Tests: boosting folds by patient do not leak, per-horizon composite summary, subgroup
+  pooling and suppression, bootstrap CI.
+
 ## Round 38 — external validation on a Thai outpatient CKD cohort (v0.20.3)
 
 - **Pre-registered external validation** (`docs/EXTERNAL_VALIDATION_PLAN.md`, committed in

@@ -89,7 +89,7 @@ def run_external(mimic_cohort, ext_cohort, patients_csv=None, seed=0, n_boot=100
     df, diag = vm.score_rows(ext, c["nets"], c["mlp"], c["lmm"], c["gbm"], c["hybrid"],
                              c["prior"], c["noise"], c["dev"], c["persist"], c["prior_sd"],
                              verbose=verbose, lmm_cov=c["lmm_cov"], dev_qpool=c["dev_qpool"],
-                             dev_drift=c["dev_drift"])
+                             dev_drift=c["dev_drift"], dev_qtrial=c["dev_qtrial"])
     tables, ev, ci = vm.summarize(df, n_boot=n_boot, seed=seed)
     composite = vm.summarize_composite(df, n_boot=n_boot, seed=seed)
     scale, df_ = c["noise"]
@@ -104,6 +104,7 @@ def run_external(mimic_cohort, ext_cohort, patients_csv=None, seed=0, n_boot=100
                    n_pairs=c["n_pairs"], fixed=False),
         composite=composite, deviation=c["dev"], deviation_qpool=c["dev_qpool"],
         deviation_drift=c["dev_drift"], q_pooled=c["qprior"].extra["q_pooled"],
+        dev_qtrial=c["dev_qtrial"],
         lmm_cov=(None if lc is None else
                  dict(beta=[round(float(b), 3) for b in lc["beta"]], D=np.round(lc["D"], 2).tolist(),
                       sigma2=round(lc["sigma2"], 2), covariates=list(lc["centre"]))),
@@ -136,6 +137,8 @@ if __name__ == "__main__":
     ap.add_argument("--out-dir", default=None)
     ap.add_argument("--quick", action="store_true", help="small networks (smoke runs)")
     ap.add_argument("--threads", type=int, default=None)
+    ap.add_argument("--seed", type=int, default=0,
+                    help="non-zero: networks retrained with this seed (robustness runs)")
     a = ap.parse_args()
     print(f"Using at most {outputs.limit_threads(a.threads)} cores")
     RESULTS = outputs.results_dir(a.out_dir)
@@ -148,7 +151,7 @@ if __name__ == "__main__":
           if a.quick else dict(n_boot=a.n_boot, prior_boot=a.prior_boot))
     df, tables, ev, ci, meta = run_external(
         mimic, thai, a.patients, title="External validation on a Thai outpatient CKD cohort",
-        source=src, uacr_note=UACR_NOTE[a.uacr], **kw)
+        source=src, uacr_note=UACR_NOTE[a.uacr], seed=a.seed, **kw)
     base = f"external_validation_thai{a.tag}"
     df.to_csv(os.path.join(RESULTS, base + "_rows.csv"), index=False)
     text = vm.report(tables, ev, ci, meta)

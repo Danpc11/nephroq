@@ -321,7 +321,7 @@ visits, which the networks never read. The drift gives that deviation a mean
 Δt·(c0 + c1·(e − 60)/30 + c2·max(e − 90, 0)/10), with e the last observed
 eGFR, fitted jointly with the variance: three interpretable coefficients that
 absorb the level-dependent bias of the mechanistic forecast. The intervals of gradient boosting and
-the hybrid are recalibrated with cross-fitted standardized residuals.
+the hybrid are recalibrated with cross-fitted standardized residuals (folds by patient).
 
 Scores: RMSE, MAE, bias, interval coverage and CRPS by horizon, AUC and Brier
 for eGFR < 30, and patient-bootstrap CIs of the differences in RMSE, MAE, CRPS,
@@ -363,9 +363,24 @@ ablations and noise-sensitivity runs in [`results/mimic_ablations.md`](results/m
 | Covariate mixed model (Gregorich 2023 style) | 16.64 | 11.67 | −0.69 | 86 % | 8.71 | 0.876 |
 | NPE, learned prior + deviation (v0.19.1 reference) | 16.69 | 11.64 | −1.09 | 84 % | 8.68 | 0.853 |
 | NPE, `q` pooled + deviation | 15.92 | 11.22 | −0.69 | 84 % | 8.38 | 0.866 |
-| **NPE, `q` pooled + deviation with level-dependent drift** | 15.69 | 11.14 | −0.42 | 85 % | 8.27 | 0.863 |
-| **Hybrid (NPE + residual correction)** | 14.50 | **10.46** | +1.78 | **86 %** | **7.62** | 0.883 |
-| Gradient boosting (trained on MIMIC) | **14.48** | 10.51 | +1.74 | 85 % | 7.67 | **0.884** |
+| NPE, `q` pooled + deviation with level-dependent drift (pre-specified) | 15.69 | 11.14 | −0.42 | 85 % | 8.27 | 0.863 |
+| NPE, `q` fixed at the trial value + deviation | 15.23 | 10.76 | +0.61 | 85 % | 8.06 | — |
+| **NPE, `q` fixed at the trial value + deviation with drift (reference, v0.20.4)** | 15.10 | 10.74 | +0.73 | 85 % | 8.00 | 0.878 |
+| **Hybrid (NPE + residual correction)** | 14.50 | **10.46** | +1.78 | **88 %** | **7.63** | **0.881** |
+| Gradient boosting (trained on MIMIC) | **14.48** | 10.51 | +1.74 | 87 % | 7.65 | **0.881** |
+
+**v0.20.4: `q` is taken from the trials.** Retraining the networks with seeds 1 and 2
+showed that the empirical-Bayes population mean of `q`, on which the pre-specified
+reference pools, depends on the network seed (1.96, 2.89, 1.94); with seed 1 that
+reference's RMSE rose to 19.45 on MIMIC-IV and 13.05 on the Thai cohort. A multi-start
+EM experiment showed it is not a local optimum: `q` is not identifiable from routine
+eGFR, so its fitted mean is network noise. The reference is now the posterior with `q`
+fixed at the trial-calibrated 1.52 (Amendment 3 of the plan, decided before any of its
+results; the pre-specified variant is still reported). Over seeds 0–2 its RMSE is
+15.10–15.18 on MIMIC-IV and 10.63–10.72 on the Thai cohort. It trails gradient boosting
+on MIMIC-IV (ΔRMSE +0.62, +0.16 to +1.10) and beats the last observed value (−0.95,
+−1.62 to −0.34). Seed reports: `results/seeds/`; table in `docs/RESULTS_REPORT.md` §9.
+The bullets below describe the v0.19–0.20.3 analyses that led there.
 
 ![MIMIC-IV patient-level validation](results/mimic_patient_validation.png)
 
@@ -386,6 +401,8 @@ ablations and noise-sensitivity runs in [`results/mimic_ablations.md`](results/m
   With it the **mechanistic reference** (`q` pooled + drift) beats the v0.19.1
   reference (ΔRMSE −1.47 to −0.61, ΔCRPS −0.60 to −0.22), with bias −0.42 and
   85 % coverage, and it remains behind gradient boosting (ΔRMSE +0.62 to +1.82).
+  It is **not distinguishable from carrying the last value forward** (ΔRMSE −0.36,
+  −1.08 to +0.28), which has lower CRPS (8.16 vs 8.27) but over-predicts by +3.7.
   The drift says the hazard is too steep at moderate eGFR and too flat above
   90 (where part of the high values reflect low muscle mass or hyperfiltration).
 - **Re-shaping the hazard is rejected on evidence**
@@ -410,15 +427,17 @@ ablations and noise-sensitivity runs in [`results/mimic_ablations.md`](results/m
   is noisier hospital data, so the numbers are not directly comparable.
 - **Composite event and the published risk equation.** At 114 of the 1 254
   held-out visits eGFR had fallen ≥ 40 % from the last observed value or below
-  15. Against the 4-variable Kidney Failure Risk Equation (Tangri et al. 2016
-  hazard ratios, used as a ranking only, since its outcome is kidney failure),
-  among visits whose last eGFR was below 60 (451 visits, 71 events): KFRE AUC
-  0.741, mechanistic reference 0.785 (ΔAUC −0.022 to +0.115), covariate mixed
-  model 0.812 (+0.014 to +0.131), gradient boosting 0.806 (+0.003 to +0.134),
-  hybrid 0.823 (+0.026 to +0.147). The mechanistic reference has the lowest
-  Brier score of the mechanistic variants (0.115). Most UACR values are imputed;
-  with measured UACR only (91 visits, 12 events) the estimates are too unstable
-  to rank methods.
+  15. Against the 4-variable Kidney Failure Risk Equation (hazard ratios of
+  Tangri et al. 2011, validated in 2016; used as a ranking only, since its
+  outcome is kidney failure), among visits whose last eGFR was below 60, compared
+  **within each horizon** (the KFRE gives one score per patient for every horizon,
+  so pooling horizons favours the methods): at 1 year (306 visits, 42 events) KFRE
+  AUC 0.783, mechanistic reference 0.841 (ΔAUC −0.006 to +0.121), covariate mixed
+  model +0.010 to +0.113; at 3 years (136 visits, 27 events) KFRE 0.726,
+  mechanistic reference 0.647 (−0.188 to +0.039), gradient boosting 0.797
+  (+0.005 to +0.149). The 5-year horizon has 2 events and is not compared. With
+  27–42 events per cell no method is clearly better than the KFRE. Most UACR
+  values are imputed (measured in 91 of 451 visits).
 - Forcing K = 1 changes little (`q` pooled + drift: RMSE 15.43, CRPS 8.11 vs
   15.69 and 8.27 with the K = 3 chosen by held-out likelihood).
 - **The over-predicted decline of v0.17 is mostly gone.** With the box widened
@@ -432,8 +451,8 @@ ablations and noise-sensitivity runs in [`results/mimic_ablations.md`](results/m
   measurement-noise fit (Student-t, scale 3.10, df at the 2.5 limit) is heavier
   tailed than any allowed Student-t.
 - The **hybrid** is statistically indistinguishable from gradient boosting on
-  every metric (ΔRMSE −0.19 to +0.23; ΔCRPS −0.15 to +0.09; ΔAUC −0.013 to
-  +0.022). On this cohort the mechanistic stage adds no measurable accuracy to a
+  every metric (ΔRMSE −0.19 to +0.23; ΔCRPS −0.16 to +0.09; ΔAUC −0.012 to
+  +0.020). On this cohort the mechanistic stage adds no measurable accuracy to a
   well-tuned data-driven model; its value is that every forecast is produced
   through an interpretable, simulable model. No superiority is claimed.
 - **Population prior**: three components are chosen by held-out marginal
@@ -478,37 +497,66 @@ Primary population: patients with diabetes, 923 → 537 eligible under the MIMIC
 eGFR is CKD-EPI 2021; UACR is available only as the albuminuria category (A1/A2/A3 →
 10/95/600 mg/g) and HbA1c is not recorded (MIMIC training median).
 
+Pre-specified reference (`q` pooled, empirical Bayes), answers as registered:
+
 | Pre-specified question | Diabetes, UACR category | UACR missing | All 1 218 patients |
 |---|---|---|---|
 | 1. Pooled 90 % coverage of the mechanistic reference ≥ 80 % | 93 % | 93 % | 92 % |
-| 2. ΔRMSE vs gradient boosting (MIMIC: +0.62 to +1.82) | +0.16 (−0.43 to +0.71) | +0.39 (−0.21 to +0.94) | +0.32 (−0.05 to +0.69) |
-| 3. ΔAUC vs KFRE, composite event, last eGFR < 60 | +0.018 (−0.017 to +0.058) | +0.011 (−0.021 to +0.047) | +0.024 (−0.003 to +0.054) |
+| 2. ΔRMSE vs gradient boosting (MIMIC: +1.21, +0.62 to +1.82) | +0.15 (−0.43 to +0.71) | +0.39 (−0.21 to +0.94) | +0.32 (−0.05 to +0.69) |
+| 3. ΔAUC vs KFRE, composite event, last eGFR < 60, at 1 year | +0.008 (−0.018 to +0.029) | +0.003 (−0.009 to +0.017) | −0.001 (−0.023 to +0.019) |
+| 3. … at 3 years | −0.028 (−0.105 to +0.053) | −0.027 (−0.103 to +0.053) | −0.000 (−0.054 to +0.055) |
+
+Amended reference (`q` fixed at the trial value, v0.20.4; Amendment 3):
+
+| Question | Diabetes, UACR category | UACR missing | All 1 218 patients |
+|---|---|---|---|
+| 1. Coverage | 92 % | 92 % | 93 % |
+| 2. ΔRMSE vs gradient boosting (MIMIC: +0.62, +0.16 to +1.10) | −0.00 (−0.46 to +0.41) | CI −0.23 to +0.62 | CI −0.24 to +0.35 |
+| 3. ΔAUC vs KFRE at 1 year / 3 years | +0.005 (−0.020 to +0.025) / −0.027 (−0.097 to +0.044) | +0.003 / −0.022 | −0.002 / +0.005 |
+
+Question 3 is answered within each horizon: the KFRE gives a patient one score for every
+horizon, so pooling horizons (as first planned, and reported in v0.20.3) favoured every
+method. That correction, and folds by patient for the interval recalibration of gradient
+boosting and the hybrid, are recorded as amendments in the plan (v0.20.4).
 
 - **Calibration transports.** Coverage stays at 92–93 % (90 % nominal) and the
-  calibration slope is 0.99 at 1 and 3 years, so the intervals learned on MIMIC hold in
-  a different health system, ethnicity and care setting.
-- **The gap to gradient boosting shrinks** from +0.62 to +1.82 on MIMIC to an interval
-  that includes zero in all three analyses (exploratory, as pre-specified). Pooled
-  RMSE: mechanistic reference 10.88, gradient boosting 10.72, hybrid 10.60.
-- **Against the KFRE** the mechanistic reference is not distinguishable (AUC 0.889 vs
-  0.871, 418 visits, 85 events). The covariate mixed model (0.916; +0.016 to +0.080)
-  and the last observed value (0.910; +0.016 to +0.065) do beat it.
-- **A stable outpatient cohort is easy for the naive forecast**: the last observed
-  value is close to every model at 1 year (RMSE 9.12 vs 8.88–9.08) and has the best AUC
-  for eGFR < 30 (0.950 vs 0.933 for the mechanistic reference). Its advantage fades at
-  3 years (14.13 vs 13.32), where it also over-predicts by 7 mL/min/1.73 m². The
-  covariate mixed model is the most accurate at 1 year (8.88) but falls behind even the
-  last observed value at 3 years (14.98).
+  calibration slope is 0.99 at 1 and 3 years.
+- **The gap to gradient boosting shrinks** from +1.21 on MIMIC to an interval that
+  includes zero in all three analyses (exploratory, as pre-specified). Pooled RMSE:
+  mechanistic reference 10.72 (pre-specified variant 10.88), gradient boosting 10.72,
+  hybrid 10.60.
+- **Against the KFRE: comparable, not better**, within each horizon and in every
+  analysis.
+- **The last observed value** is close at 1 year and falls behind at 3 (pooled 11.27 vs
+  10.72; Δ −0.55, −1.07 to +0.00; 3 years −1.22, −2.24 to −0.31): it over-predicts by
+  4.5 mL/min/1.73 m² because it cannot fall.
+- **Subgroups** (`results/subgroup_failure_thai.md`): more accurate than gradient
+  boosting at last eGFR < 30 (Δ −1.98, −3.15 to −0.83; same direction on MIMIC-IV,
+  −0.51, −2.16 to +0.91); CIs unadjusted for ~25 comparisons. Two thirds of the
+  largest errors are shared by every method: abrupt changes no forecast anticipates.
 - Limits: one hospital, 2 years of observed window then ≤ 3 years of follow-up;
   UACR and HbA1c are coarse or absent; treatments are not modelled.
+
+All results, with the manuscript figures (`results/figures/`), the seed runs, the
+subgroup and failure analyses on both cohorts, the limitations and the TRIPOD+AI mapping,
+are gathered in **[`docs/RESULTS_REPORT.md`](docs/RESULTS_REPORT.md)**:
+
+```bash
+cd src
+python subgroup_failure.py --rows RUN_rows.csv --thai-dir /path/to/thai_repo --tag thai
+python manuscript_figures.py --mimic-rows M_rows.csv --mimic-cohort ../data/_mimic_cohort.tsv \
+    --thai-rows T_rows.csv --thai-dir /path/to/thai_repo --out ../results/figures
+```
 
 ### Honest limits
 
 - **`q` is essentially unidentifiable from routine data** (R² ≈ 0.0) — and no
   assay fixes that, cystatin C included. Almost all of the benefit comes from
   inferring the patient's **injury rate**, which *is* recovered well. Treat a
-  reported `q` as indicative only On MIMIC-IV, pooling `q` at the population
-  mean forecasts better than inferring it per patient (v0.19.2).
+  reported `q` as indicative only. On MIMIC-IV, pooling `q` at the population
+  mean forecasts better than inferring it per patient (v0.19.2), and the fitted
+  population mean itself depends on the network seed, so the reference takes `q`
+  from the trials (v0.20.4).
 
 ### What to measure (you do not need cystatin C)
 
@@ -785,7 +833,7 @@ as in the trials.
 The run writes `results/insilico_trial_report.md`.
 
 ```bash
-python -m pytest tests -q      # 214 tests
+python -m pytest tests -q      # 218 tests
 ```
 
 ---
@@ -848,8 +896,10 @@ nephroq/
 │   ├── dynamics_regimes.py     # when eGFR decline accelerates (derivation + regime map)
 │   ├── make_synthetic_cohort.py # public synthetic cohort in the MIMIC loader format (CI)
 │   ├── population_prior.py     # empirical-Bayes population prior over the NPE draws
-│   ├── validate_mimic_patients.py # patient-level validation on MIMIC-IV (16 methods, composite event vs KFRE)
+│   ├── validate_mimic_patients.py # patient-level validation on MIMIC-IV (19 methods, composite event vs KFRE)
 │   ├── validate_external.py    # frozen MIMIC-IV components scored on the Thai outpatient cohort
+│   ├── subgroup_failure.py     # subgroup (bias) and failure analysis of a finished validation
+│   ├── manuscript_figures.py   # manuscript figures 1–4 and figure_numbers.json
 │   ├── hazard_shape_check.py   # alternative hazard shapes: MIMIC forecasts vs trial placebo slopes
 │   ├── patient_state.py        # longitudinal PatientState / Visit (with provenance)
 │   ├── clinical_data.py        # load CSV/TSV → PatientState; missingness, quality flags
@@ -859,7 +909,7 @@ nephroq/
 │   ├── uncertainty.py          # five-source predictive-uncertainty decomposition
 │   ├── clinical_outputs.py     # KDIGO risk probabilities, category times, referral flag
 │   └── clinical_safety.py      # when NOT to trust the twin (safety verdicts)
-├── tests/                      # 214 tests
+├── tests/                      # 218 tests
 ├── docs/
 │   ├── MODEL_DOCUMENTATION.md  # mathematical specification
 │   ├── TRIAL_DATA_PROVENANCE.md# every trial value, its source, verification status
@@ -901,8 +951,9 @@ Read before citing. These are not boilerplate.
 - **The metabolic weights (HbA1c, SBP) are not identifiable** from a
   near-normoalbuminuric cohort and are anchored to the trials rather than reported
   as MIMIC estimates.
-- **The KFRE comparison is exploratory**, using a proxy outcome (observed
-  eGFR<15) rather than treated kidney failure.
+- **The KFRE comparison is exploratory**, using a proxy outcome (a ≥ 40 % fall
+  or eGFR ≤ 15 at a visit) rather than treated kidney failure, and few events per
+  horizon.
 - **Trial values were transcribed from the literature.** They have now been
   **verified against the primary PDFs** (see `docs/TRIAL_DATA_PROVENANCE.md`); two
   minor transcription errors were found and corrected. Figure read-offs still carry
@@ -919,7 +970,7 @@ the uncertainty band now decomposes five sources into a genuine predictive inter
 
 NephroQ is at **TRL 4** — components validated in a controlled setting: the
 integrated system runs, is calibrated on MIMIC-IV, passes a falsifiable in-silico
-trial replication, and is covered by 214 tests. It is **not** TRL 5: that requires
+trial replication, and is covered by 218 tests. It is **not** TRL 5: that requires
 validation on real data from the target population, which is exactly what the
 pending CRIC individual-level data (and, later, an IMSS-like cohort) would provide.
 Every calibration ships with a `research use — not prospectively validated` label.

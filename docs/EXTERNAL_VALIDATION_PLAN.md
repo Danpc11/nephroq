@@ -71,3 +71,54 @@ All three are reported whatever their outcome.
 Patients with diabetes: 923 → 537 eligible (excluded: index not confirmed 77, too few early
 visits 28, no held-out visit 188, first eGFR outside 20–110 93); 530 held-out visits at 1 year
 and 321 at 3 years. All patients: 2 157 → 1 218 eligible.
+
+## Amendments after the first scoring (2026-12-08)
+
+Everything above is unchanged from the version committed in d6955bc, before any forecast. The
+first scoring was published in v0.20.3 (commit ddb5e89). An independent code audit afterwards
+found two errors that change numbers. Both were corrected, and every run was repeated:
+
+1. **Interval recalibration of gradient boosting and the hybrid** used cross-validation folds
+   drawn by row. A training patient's horizons share the window features, so the out-of-fold
+   residuals were partly in-patient and the intervals were too narrow. Folds are now drawn by
+   patient. Point forecasts are unchanged; the coverage, CRPS and event probabilities of these
+   two methods change.
+2. **Question 3 (ΔAUC vs KFRE)** pooled the held-out visits of all horizons. The KFRE gives a
+   patient one score at every horizon, while each method gives one per horizon, so pooling
+   favours the methods. The comparison is now made **within each horizon**, and that is the
+   primary answer to question 3. The pooled number is still reported as pre-specified, marked
+   as biased.
+
+Added after the first scoring (post hoc, not pre-specified):
+
+- seeds 1 and 2, with networks retrained, to measure training randomness;
+- subgroup and failure analyses (`src/subgroup_failure.py`).
+
+Further changes made while writing the results report (v0.20.4):
+
+- Horizons with fewer than 10 composite events are left out of the per-horizon KFRE
+  comparison (MIMIC-IV 5 years: 9 visits, 2 events, whose AUCs of 0.14–1.00 were noise).
+- In the subgroup tables, categories of race, insurance or treatment with fewer than 10
+  patients are pooled as "Other or unknown", and a variable whose pool still has fewer than 10
+  is left out, so that no suppressed count can be recovered as the total minus the others.
+- The full results, with these questions answered, are in `docs/RESULTS_REPORT.md`.
+
+### Amendment 3: q fixed at the trial value (decided 2026-12-08, before any result of it)
+
+The seed runs showed that the empirical-Bayes mean of q, at which the pre-specified reference
+pools q, depends on the stage-1 network's training seed: 1.96 (seed 0), 1.94 (seed 2) and 2.89
+(seed 1, one component at the edge of the q box). With seed 1 the pre-specified reference's
+pooled RMSE on the Thai cohort was 13.05 instead of 10.88, while gradient boosting and the
+hybrid hardly moved. A diagnostic refit on the 8 662 training patients' stage-1 draws showed it
+is not a local optimum of the EM (every start converges to the same solution for a given
+network): the draws carry almost no information on the population distribution of q (gain
+~0.08 nats per patient), so the fitted q reflects the network, not the data.
+
+Therefore, decided before computing it: a variant with q fixed at the trial-calibrated value
+(`npe.Q_POP` = 1.52; network trained under the learned prior with q collapsed onto it; its own
+deviation and drift fitted on the training patients) is added as `npe_qtrial` /
+`npe_qtrial_drift`. **`npe_qtrial_drift` becomes the mechanistic reference for the
+manuscript**, because it does not depend on an unidentifiable quantity estimated from network
+output. The pre-specified reference (`npe_qpool_drift`) is still reported in full, with the
+three questions answered for it as registered. All runs are repeated with seeds 0, 1 and 2
+(MIMIC-IV and the Thai cohort) and the two Thai sensitivity analyses at seed 0.

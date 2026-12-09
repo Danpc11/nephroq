@@ -1,0 +1,435 @@
+{
+ "cohorts": {
+  "mimic_eligible": 9517,
+  "mimic_train": 8662,
+  "mimic_test": 855,
+  "mimic_visits": 1254,
+  "thai_test": 537,
+  "thai_visits": 851
+ },
+ "fig2": {
+  "rmse_mimic_npe_qtrial_drift": {
+   "1y": 13.09,
+   "3y": 18.35,
+   "5y": 16.2
+  },
+  "rmse_mimic_hybrid": {
+   "1y": 12.78,
+   "3y": 17.28,
+   "5y": 15.98
+  },
+  "rmse_mimic_gbm": {
+   "1y": 12.74,
+   "3y": 17.27,
+   "5y": 16.16
+  },
+  "rmse_mimic_lmm_cov": {
+   "1y": 13.51,
+   "3y": 21.3,
+   "5y": 19.59
+  },
+  "rmse_mimic_last": {
+   "1y": 13.73,
+   "3y": 19.63,
+   "5y": 18.73
+  },
+  "rmse_thai_npe_qtrial_drift": {
+   "1y": 9.15,
+   "3y": 12.91
+  },
+  "rmse_thai_hybrid": {
+   "1y": 9.0,
+   "3y": 12.82
+  },
+  "rmse_thai_gbm": {
+   "1y": 8.97,
+   "3y": 13.12
+  },
+  "rmse_thai_lmm_cov": {
+   "1y": 8.88,
+   "3y": 14.98
+  },
+  "rmse_thai_last": {
+   "1y": 9.12,
+   "3y": 14.13
+  },
+  "coverage90_mimic_npe_qtrial_drift": 0.849,
+  "coverage90_mimic_hybrid": 0.88,
+  "coverage90_mimic_gbm": 0.873,
+  "coverage90_mimic_lmm_cov": 0.856,
+  "coverage90_mimic_last": 0.866,
+  "coverage90_thai_npe_qtrial_drift": 0.921,
+  "coverage90_thai_hybrid": 0.922,
+  "coverage90_thai_gbm": 0.904,
+  "coverage90_thai_lmm_cov": 0.944,
+  "coverage90_thai_last": 0.957,
+  "delta_rmse_vs_gbm_mimic_npe_qtrial_drift": [
+   0.62,
+   0.16,
+   1.1
+  ],
+  "delta_rmse_vs_gbm_mimic_hybrid": [
+   0.02,
+   -0.19,
+   0.23
+  ],
+  "delta_rmse_vs_gbm_mimic_lmm_cov": [
+   2.16,
+   1.53,
+   2.79
+  ],
+  "delta_rmse_vs_gbm_mimic_last": [
+   1.57,
+   1.09,
+   2.02
+  ],
+  "delta_rmse_vs_gbm_thai_npe_qtrial_drift": [
+   -0.0,
+   -0.46,
+   0.41
+  ],
+  "delta_rmse_vs_gbm_thai_hybrid": [
+   -0.12,
+   -0.36,
+   0.1
+  ],
+  "delta_rmse_vs_gbm_thai_lmm_cov": [
+   0.84,
+   0.05,
+   1.65
+  ],
+  "delta_rmse_vs_gbm_thai_last": [
+   0.55,
+   0.05,
+   1.01
+  ]
+ },
+ "fig3": {
+  "mimic|Sex|Female": [
+   390,
+   0.96,
+   0.23,
+   1.72
+  ],
+  "mimic|Sex|Male": [
+   465,
+   0.32,
+   -0.34,
+   0.92
+  ],
+  "mimic|Age at index|< 65": [
+   356,
+   0.27,
+   -0.41,
+   0.98
+  ],
+  "mimic|Age at index|≥ 65": [
+   499,
+   0.97,
+   0.29,
+   1.62
+  ],
+  "mimic|Last observed eGFR|≥ 60": [
+   532,
+   0.64,
+   0.03,
+   1.23
+  ],
+  "mimic|Last observed eGFR|45–60": [
+   137,
+   0.31,
+   -1.17,
+   1.69
+  ],
+  "mimic|Last observed eGFR|30–45": [
+   103,
+   1.55,
+   0.08,
+   3.28
+  ],
+  "mimic|Last observed eGFR|< 30": [
+   83,
+   -0.51,
+   -2.16,
+   0.91
+  ],
+  "mimic|Observed slope in the window|Falling > 3 /y": [
+   431,
+   1.17,
+   0.31,
+   2.01
+  ],
+  "mimic|Observed slope in the window|−3 to +3 /y": [
+   283,
+   0.23,
+   -0.15,
+   0.62
+  ],
+  "mimic|Observed slope in the window|Rising > 3 /y": [
+   141,
+   -0.23,
+   -1.06,
+   0.57
+  ],
+  "mimic|Variability in the window (residual SD)|Low": [
+   285,
+   0.85,
+   0.14,
+   1.57
+  ],
+  "mimic|Variability in the window (residual SD)|Middle": [
+   285,
+   0.41,
+   -0.54,
+   1.29
+  ],
+  "mimic|Variability in the window (residual SD)|High": [
+   285,
+   0.6,
+   -0.28,
+   1.59
+  ],
+  "mimic|Visits in the window|3–4": [
+   337,
+   0.52,
+   -0.29,
+   1.33
+  ],
+  "mimic|Visits in the window|5–7": [
+   395,
+   1.02,
+   0.35,
+   1.63
+  ],
+  "mimic|Visits in the window|≥ 8": [
+   123,
+   -0.36,
+   -1.62,
+   0.83
+  ],
+  "thai|Sex|Female": [
+   261,
+   -0.2,
+   -0.88,
+   0.39
+  ],
+  "thai|Sex|Male": [
+   276,
+   0.2,
+   -0.43,
+   0.79
+  ],
+  "thai|Age at index|< 65": [
+   252,
+   0.13,
+   -0.58,
+   0.77
+  ],
+  "thai|Age at index|≥ 65": [
+   285,
+   -0.13,
+   -0.76,
+   0.49
+  ],
+  "thai|Last observed eGFR|≥ 60": [
+   278,
+   0.4,
+   -0.22,
+   1.02
+  ],
+  "thai|Last observed eGFR|45–60": [
+   74,
+   -0.31,
+   -1.53,
+   1.05
+  ],
+  "thai|Last observed eGFR|30–45": [
+   100,
+   0.35,
+   -0.45,
+   1.33
+  ],
+  "thai|Last observed eGFR|< 30": [
+   85,
+   -1.98,
+   -3.15,
+   -0.83
+  ],
+  "thai|Observed slope in the window|Falling > 3 /y": [
+   210,
+   -0.48,
+   -1.5,
+   0.58
+  ],
+  "thai|Observed slope in the window|−3 to +3 /y": [
+   211,
+   0.31,
+   -0.06,
+   0.64
+  ],
+  "thai|Observed slope in the window|Rising > 3 /y": [
+   116,
+   0.32,
+   -0.23,
+   0.85
+  ],
+  "thai|Variability in the window (residual SD)|Low": [
+   179,
+   -0.27,
+   -1.05,
+   0.51
+  ],
+  "thai|Variability in the window (residual SD)|Middle": [
+   179,
+   -0.64,
+   -1.32,
+   -0.05
+  ],
+  "thai|Variability in the window (residual SD)|High": [
+   179,
+   0.69,
+   -0.14,
+   1.5
+  ],
+  "thai|Visits in the window|3–4": [
+   38,
+   -0.0,
+   -2.05,
+   2.25
+  ],
+  "thai|Visits in the window|5–7": [
+   271,
+   0.12,
+   -0.56,
+   0.72
+  ],
+  "thai|Visits in the window|≥ 8": [
+   228,
+   -0.13,
+   -0.79,
+   0.51
+  ]
+ },
+ "fig4": {
+  "delta_auc_vs_kfre_mimic_1y_npe_qtrial_drift": [
+   0.063,
+   0.002,
+   0.128
+  ],
+  "delta_auc_vs_kfre_mimic_3y_npe_qtrial_drift": [
+   0.001,
+   -0.096,
+   0.11
+  ],
+  "delta_auc_vs_kfre_mimic_1y_hybrid": [
+   0.054,
+   -0.005,
+   0.119
+  ],
+  "delta_auc_vs_kfre_mimic_3y_hybrid": [
+   0.074,
+   0.007,
+   0.153
+  ],
+  "delta_auc_vs_kfre_mimic_1y_gbm": [
+   0.027,
+   -0.041,
+   0.109
+  ],
+  "delta_auc_vs_kfre_mimic_3y_gbm": [
+   0.063,
+   -0.008,
+   0.143
+  ],
+  "delta_auc_vs_kfre_mimic_1y_lmm_cov": [
+   0.058,
+   0.01,
+   0.113
+  ],
+  "delta_auc_vs_kfre_mimic_3y_lmm_cov": [
+   0.051,
+   -0.025,
+   0.144
+  ],
+  "delta_auc_vs_kfre_mimic_1y_last": [
+   0.005,
+   -0.038,
+   0.036
+  ],
+  "delta_auc_vs_kfre_mimic_3y_last": [
+   -0.003,
+   -0.049,
+   0.042
+  ],
+  "kfre_auc_mimic_1y": 0.783,
+  "composite_n_mimic_1y": [
+   306,
+   42
+  ],
+  "kfre_auc_mimic_3y": 0.726,
+  "composite_n_mimic_3y": [
+   136,
+   27
+  ],
+  "delta_auc_vs_kfre_thai_1y_npe_qtrial_drift": [
+   0.005,
+   -0.02,
+   0.025
+  ],
+  "delta_auc_vs_kfre_thai_3y_npe_qtrial_drift": [
+   -0.027,
+   -0.097,
+   0.044
+  ],
+  "delta_auc_vs_kfre_thai_1y_hybrid": [
+   0.012,
+   -0.007,
+   0.032
+  ],
+  "delta_auc_vs_kfre_thai_3y_hybrid": [
+   -0.011,
+   -0.072,
+   0.047
+  ],
+  "delta_auc_vs_kfre_thai_1y_gbm": [
+   -0.001,
+   -0.03,
+   0.029
+  ],
+  "delta_auc_vs_kfre_thai_3y_gbm": [
+   -0.104,
+   -0.175,
+   -0.037
+  ],
+  "delta_auc_vs_kfre_thai_1y_lmm_cov": [
+   0.009,
+   -0.011,
+   0.027
+  ],
+  "delta_auc_vs_kfre_thai_3y_lmm_cov": [
+   0.013,
+   -0.034,
+   0.058
+  ],
+  "delta_auc_vs_kfre_thai_1y_last": [
+   0.012,
+   -0.017,
+   0.035
+  ],
+  "delta_auc_vs_kfre_thai_3y_last": [
+   -0.018,
+   -0.052,
+   0.007
+  ],
+  "kfre_auc_thai_1y": 0.946,
+  "composite_n_thai_1y": [
+   256,
+   42
+  ],
+  "kfre_auc_thai_3y": 0.816,
+  "composite_n_thai_3y": [
+   162,
+   43
+  ]
+ }
+}

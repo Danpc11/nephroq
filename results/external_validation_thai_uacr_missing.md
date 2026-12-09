@@ -22,9 +22,13 @@ q-pooled network: trained under the learned prior with q collapsed onto its popu
 
 Level-dependent drift of the deviation (q-pooled network, training patients): mean = years since the last visit × (+0.44 -0.75 × (last eGFR − 60)/30 -0.04 × max(last eGFR − 90, 0)/10) mL/min/1.73 m² per year, i.e. 30: +1.19, 45: +0.82, 60: +0.44, 75: +0.07, 90: -0.30, 105: -0.74 per year at those last eGFR values; variance 38.0 + 22.6 × years; log-likelihood gain 0.23 per visit over measurement noise alone.
 
+q fixed at the trial-calibrated value (1.52; added in v0.20.4 because the empirical-Bayes mean of q depends on the network seed): network trained under the learned prior with q collapsed onto that value; deviation variance 39.6 + 19.7 × years; with drift, mean = years × (+0.30 -0.55 × (last eGFR − 60)/30 -0.11 × max(last eGFR − 90, 0)/10), variance 38.9 + 20.6 × years.
+
 Covariate mixed model (training patients, covariates centred): intercept +74.161, age -0.758, female -0.171, a1c +0.066, log2_uacr -2.696, sbp -0.004, time -2.327, age × time -0.005, female × time +0.241, a1c × time -0.362, log2_uacr × time -0.438, sbp × time -0.028; random-effect covariance [[354.93, -6.82], [-6.82, 32.5]]; residual variance 64.82.
 
 ## Horizon 1y after the last observed visit (n = 530 patient-visits)
+
+Errors in mL/min/1.73 m². Bias = mean of predicted − observed eGFR (negative: the forecast falls faster than the observations).
 
 | Method | RMSE | MAE | Bias | 90 % coverage | CRPS |
 |---|---|---|---|---|---|
@@ -43,8 +47,10 @@ Covariate mixed model (training patients, covariates centred): intercept +74.161
 | NPE + deviation, q fixed at the prior mean (ablation) | 9.21 | 6.48 | +0.03 | 93 % | 4.93 |
 | NPE, q pooled at the population mean + deviation | 9.02 | 6.42 | -0.01 | 94 % | 4.83 |
 | **NPE, q pooled + deviation with level-dependent drift** | 9.05 | 6.52 | +0.40 | 94 % | 4.85 |
-| **Hybrid: NPE + learned residual correction** | 8.92 | 6.53 | +0.88 | 93 % | 4.76 |
-| Gradient boosting (trained on MIMIC) | 8.85 | 6.55 | +0.84 | 93 % | 4.74 |
+| NPE, q fixed at the trial value + deviation | 9.09 | 6.47 | +0.65 | 94 % | 4.88 |
+| NPE, q fixed at the trial value + deviation with drift | 9.15 | 6.58 | +0.91 | 94 % | 4.91 |
+| **Hybrid: NPE + learned residual correction** | 8.92 | 6.53 | +0.88 | 95 % | 4.80 |
+| Gradient boosting (trained on MIMIC) | 8.85 | 6.55 | +0.84 | 94 % | 4.77 |
 
 ## Horizon 3y after the last observed visit (n = 321 patient-visits)
 
@@ -65,8 +71,10 @@ Covariate mixed model (training patients, covariates centred): intercept +74.161
 | NPE + deviation, q fixed at the prior mean (ablation) | 13.24 | 9.45 | +0.41 | 90 % | 7.04 |
 | NPE, q pooled at the population mean + deviation | 13.28 | 9.55 | +0.51 | 90 % | 7.05 |
 | **NPE, q pooled + deviation with level-dependent drift** | 13.43 | 9.78 | +1.69 | 91 % | 7.22 |
-| **Hybrid: NPE + learned residual correction** | 12.64 | 9.15 | +1.47 | 90 % | 6.70 |
-| Gradient boosting (trained on MIMIC) | 12.81 | 9.41 | +1.53 | 88 % | 6.87 |
+| NPE, q fixed at the trial value + deviation | 12.81 | 9.18 | +1.25 | 90 % | 6.87 |
+| NPE, q fixed at the trial value + deviation with drift | 12.96 | 9.44 | +2.01 | 89 % | 6.97 |
+| **Hybrid: NPE + learned residual correction** | 12.64 | 9.15 | +1.47 | 91 % | 6.73 |
+| Gradient boosting (trained on MIMIC) | 12.81 | 9.41 | +1.53 | 90 % | 6.89 |
 
 ## All horizons pooled (n = 851 patient-visits)
 
@@ -87,8 +95,10 @@ Covariate mixed model (training patients, covariates centred): intercept +74.161
 | NPE + deviation, q fixed at the prior mean (ablation) | 10.91 | 7.60 | +0.17 | 92 % | 5.73 |
 | NPE, q pooled at the population mean + deviation | 10.82 | 7.60 | +0.19 | 93 % | 5.67 |
 | **NPE, q pooled + deviation with level-dependent drift** | 10.91 | 7.75 | +0.89 | 93 % | 5.75 |
-| **Hybrid: NPE + learned residual correction** | 10.48 | 7.52 | +1.11 | 92 % | 5.49 |
-| Gradient boosting (trained on MIMIC) | 10.52 | 7.63 | +1.10 | 91 % | 5.54 |
+| NPE, q fixed at the trial value + deviation | 10.65 | 7.49 | +0.88 | 92 % | 5.63 |
+| NPE, q fixed at the trial value + deviation with drift | 10.75 | 7.66 | +1.33 | 92 % | 5.68 |
+| **Hybrid: NPE + learned residual correction** | 10.48 | 7.52 | +1.11 | 93 % | 5.53 |
+| Gradient boosting (trained on MIMIC) | 10.52 | 7.63 | +1.10 | 92 % | 5.57 |
 
 ## Metrics as reported by Gregorich et al. 2023
 
@@ -111,12 +121,14 @@ R² = 1 − SSE/SST of the point forecast over the held-out visits of the horizo
 | NPE + deviation, q fixed at the prior mean (ablation) | 0.89 | 0.78 | 0.96 | 0.91 | 0.90 | 0.86 |
 | NPE, q pooled at the population mean + deviation | 0.90 | 0.78 | 0.97 | 0.92 | 0.90 | 0.86 |
 | NPE, q pooled + deviation with level-dependent drift | 0.90 | 0.78 | 1.00 | 0.98 | 0.90 | 0.86 |
+| NPE, q fixed at the trial value + deviation | 0.90 | 0.80 | 0.99 | 0.94 | 0.90 | 0.86 |
+| NPE, q fixed at the trial value + deviation with drift | 0.89 | 0.79 | 1.01 | 1.00 | 0.90 | 0.86 |
 | Hybrid: NPE + learned residual correction | 0.90 | 0.80 | 1.02 | 1.02 | 0.91 | 0.87 |
 | Gradient boosting (trained on MIMIC) | 0.90 | 0.80 | 1.03 | 1.04 | 0.91 | 0.86 |
 
-## Differences versus NPE, q pooled + deviation with level-dependent drift (patient bootstrap, 95 % CI)
+## Differences versus NPE, q pooled + deviation with level-dependent drift, all horizons pooled (patient bootstrap, 95 % CI)
 
-Method minus reference. Positive RMSE, MAE or CRPS = worse than the reference; coverage in percentage points (nominal 90 %); positive AUC = better.
+Method minus reference, over the held-out visits of all horizons together. Positive RMSE, MAE or CRPS = worse than the reference; coverage in percentage points, where neither sign is better in itself (the target is 90 %); positive AUC = better.
 
 | Method | ΔRMSE | ΔMAE | ΔCRPS | Δcoverage 90 % (pp) | ΔAUC, eGFR < 30 |
 |---|---|---|---|---|---|
@@ -134,31 +146,35 @@ Method minus reference. Positive RMSE, MAE or CRPS = worse than the reference; c
 | NPE, learned prior + between-visit deviation | -0.18 to +0.63 | -0.34 to +0.06 | -0.15 to +0.11 | -1 to +1 | -0.011 to +0.008 |
 | NPE + deviation, q fixed at the prior mean (ablation) | -0.24 to +0.28 | -0.32 to +0.05 | -0.13 to +0.11 | -2 to -0 | -0.020 to +0.003 |
 | NPE, q pooled at the population mean + deviation | -0.20 to +0.02 | -0.26 to -0.04 | -0.14 to -0.02 | -1 to +0 | -0.003 to +0.006 |
-| Hybrid: NPE + learned residual correction | -0.98 to +0.16 | -0.59 to +0.12 | -0.48 to -0.04 | -2 to +1 | -0.010 to +0.023 |
-| Gradient boosting (trained on MIMIC) | -0.94 to +0.21 | -0.49 to +0.28 | -0.45 to +0.05 | -4 to -0 | -0.009 to +0.026 |
+| NPE, q fixed at the trial value + deviation | -0.50 to -0.01 | -0.41 to -0.09 | -0.21 to -0.02 | -2 to +0 | -0.005 to +0.013 |
+| NPE, q fixed at the trial value + deviation with drift | -0.41 to +0.09 | -0.23 to +0.05 | -0.15 to +0.03 | -1 to +0 | -0.008 to +0.008 |
+| Hybrid: NPE + learned residual correction | -0.98 to +0.16 | -0.59 to +0.12 | -0.44 to -0.00 | -1 to +2 | -0.009 to +0.023 |
+| Gradient boosting (trained on MIMIC) | -0.94 to +0.21 | -0.49 to +0.28 | -0.42 to +0.08 | -2 to +1 | -0.008 to +0.026 |
 
-## Differences versus Gradient boosting (trained on MIMIC) (patient bootstrap, 95 % CI)
+## Differences versus Gradient boosting (trained on MIMIC), all horizons pooled (patient bootstrap, 95 % CI)
 
-Method minus reference. Positive RMSE, MAE or CRPS = worse than the reference; coverage in percentage points (nominal 90 %); positive AUC = better.
+Method minus reference, over the held-out visits of all horizons together. Positive RMSE, MAE or CRPS = worse than the reference; coverage in percentage points, where neither sign is better in itself (the target is 90 %); positive AUC = better.
 
 | Method | ΔRMSE | ΔMAE | ΔCRPS | Δcoverage 90 % (pp) | ΔAUC, eGFR < 30 |
 |---|---|---|---|---|---|
 | Population parameters | +3.31 to +5.30 | +2.91 to +4.21 | — | — | — |
-| Last observed value | +0.24 to +1.20 | -0.04 to +0.77 | -0.22 to +0.20 | +3 to +6 | +0.002 to +0.020 |
-| Per-patient OLS slope | +5.28 to +8.06 | +3.63 to +5.35 | +2.80 to +4.16 | -27 to -20 | -0.107 to -0.032 |
+| Last observed value | +0.24 to +1.20 | -0.04 to +0.77 | -0.25 to +0.18 | +2 to +5 | +0.002 to +0.020 |
+| Per-patient OLS slope | +5.28 to +8.06 | +3.63 to +5.35 | +2.78 to +4.12 | -29 to -21 | -0.107 to -0.033 |
 | Per-patient Theil-Sen slope | +5.57 to +8.47 | +3.77 to +5.53 | — | — | — |
-| Mixed-model slope (empirical Bayes) | +2.29 to +4.51 | +1.45 to +2.80 | +1.13 to +2.16 | -10 to -4 | -0.044 to +0.003 |
-| Covariate mixed model (Gregorich 2023 style) | +0.23 to +1.79 | -0.03 to +0.98 | +0.25 to +0.94 | +1 to +5 | -0.020 to +0.011 |
+| Mixed-model slope (empirical Bayes) | +2.29 to +4.51 | +1.45 to +2.80 | +1.10 to +2.15 | -11 to -6 | -0.044 to +0.003 |
+| Covariate mixed model (Gregorich 2023 style) | +0.23 to +1.79 | -0.03 to +0.98 | +0.23 to +0.91 | -0 to +3 | -0.020 to +0.010 |
 | Least squares, rate only | +1.29 to +3.02 | +1.02 to +2.17 | — | — | — |
-| MLP ensemble (current app) | +1.74 to +3.15 | +1.69 to +2.73 | +1.47 to +2.32 | -27 to -20 | -0.055 to -0.008 |
-| NPE, uniform prior | -0.03 to +1.87 | -0.41 to +0.55 | -0.14 to +0.56 | -14 to -9 | -0.041 to +0.002 |
-| NPE, reweighted to the learned prior | -0.05 to +1.65 | -0.40 to +0.49 | -0.06 to +0.60 | -16 to -11 | -0.042 to +0.002 |
-| NPE, retrained on the learned prior | -0.20 to +1.35 | -0.47 to +0.41 | -0.12 to +0.52 | -15 to -10 | -0.037 to +0.005 |
-| NPE, learned prior + between-visit deviation | -0.20 to +1.35 | -0.47 to +0.41 | -0.11 to +0.46 | +0 to +4 | -0.028 to +0.007 |
-| NPE + deviation, q fixed at the prior mean (ablation) | -0.26 to +1.01 | -0.44 to +0.37 | -0.09 to +0.44 | -1 to +2 | -0.037 to +0.006 |
-| NPE, q pooled at the population mean + deviation | -0.34 to +0.87 | -0.43 to +0.35 | -0.14 to +0.38 | -0 to +3 | -0.024 to +0.010 |
-| NPE, q pooled + deviation with level-dependent drift | -0.21 to +0.94 | -0.28 to +0.49 | -0.05 to +0.45 | +0 to +4 | -0.026 to +0.009 |
-| Hybrid: NPE + learned residual correction | -0.26 to +0.16 | -0.29 to +0.05 | -0.17 to +0.06 | -0 to +2 | -0.014 to +0.010 |
+| MLP ensemble (current app) | +1.74 to +3.15 | +1.69 to +2.73 | +1.45 to +2.29 | -28 to -21 | -0.056 to -0.008 |
+| NPE, uniform prior | -0.03 to +1.87 | -0.41 to +0.55 | -0.17 to +0.52 | -15 to -10 | -0.041 to +0.002 |
+| NPE, reweighted to the learned prior | -0.05 to +1.65 | -0.40 to +0.49 | -0.08 to +0.58 | -17 to -12 | -0.042 to +0.001 |
+| NPE, retrained on the learned prior | -0.20 to +1.35 | -0.47 to +0.41 | -0.15 to +0.50 | -16 to -11 | -0.038 to +0.003 |
+| NPE, learned prior + between-visit deviation | -0.20 to +1.35 | -0.47 to +0.41 | -0.13 to +0.44 | -1 to +2 | -0.029 to +0.006 |
+| NPE + deviation, q fixed at the prior mean (ablation) | -0.26 to +1.01 | -0.44 to +0.37 | -0.11 to +0.42 | -3 to +1 | -0.038 to +0.004 |
+| NPE, q pooled at the population mean + deviation | -0.34 to +0.87 | -0.43 to +0.35 | -0.17 to +0.36 | -2 to +2 | -0.024 to +0.008 |
+| NPE, q pooled + deviation with level-dependent drift | -0.21 to +0.94 | -0.28 to +0.49 | -0.08 to +0.42 | -1 to +2 | -0.026 to +0.008 |
+| NPE, q fixed at the trial value + deviation | -0.36 to +0.54 | -0.48 to +0.18 | -0.16 to +0.26 | -2 to +2 | -0.018 to +0.007 |
+| NPE, q fixed at the trial value + deviation with drift | -0.23 to +0.62 | -0.31 to +0.35 | -0.11 to +0.31 | -2 to +1 | -0.023 to +0.005 |
+| Hybrid: NPE + learned residual correction | -0.26 to +0.16 | -0.29 to +0.05 | -0.15 to +0.06 | -0 to +2 | -0.014 to +0.009 |
 
 ## Event: eGFR < 30 at a held-out visit (patients ≥ 30 at the end of the window)
 
@@ -176,12 +192,14 @@ Method minus reference. Positive RMSE, MAE or CRPS = worse than the reference; c
 | NPE + deviation, q fixed at the prior mean (ablation) | 717 | 54 | 0.924 | 0.053 |
 | NPE, q pooled at the population mean + deviation | 717 | 54 | 0.931 | 0.050 |
 | NPE, q pooled + deviation with level-dependent drift | 717 | 54 | 0.930 | 0.050 |
+| NPE, q fixed at the trial value + deviation | 717 | 54 | 0.934 | 0.049 |
+| NPE, q fixed at the trial value + deviation with drift | 717 | 54 | 0.931 | 0.049 |
 | Hybrid: NPE + learned residual correction | 717 | 54 | 0.937 | 0.046 |
 | Gradient boosting (trained on MIMIC) | 717 | 54 | 0.939 | 0.047 |
 
 ## Composite event: eGFR fallen ≥ 40 % from the last observed value, or < 15, at a held-out visit
 
-The published comparator is the original 4-variable Kidney Failure Risk Equation (age, sex, eGFR, UACR; hazard ratios of Tangri et al. 2016), evaluated at the end of the observed window and used as a ranking only (AUC), because its outcome is kidney failure, not this composite, and its baseline survival is not applied. UACR is treated as missing and imputed with the MIMIC-IV training median for every patient, so the last column (UACR measured) is empty.
+The published comparator is the original 4-variable Kidney Failure Risk Equation (age, sex, eGFR, UACR; hazard ratios of Tangri et al. 2011, validated by Tangri et al. 2016), evaluated at the end of the observed window and used as a ranking only (AUC), because its outcome is kidney failure, not this composite, and its baseline survival is not applied. UACR is treated as missing and imputed with the MIMIC-IV training median for every patient, so the last column (UACR measured) is empty.
 
 | Method | All AUC | All Brier | Last eGFR < 60 AUC | Last eGFR < 60 Brier | Last eGFR < 60, UACR measured AUC | Last eGFR < 60, UACR measured Brier |
 |---|---|---|---|---|---|---|
@@ -199,10 +217,35 @@ The published comparator is the original 4-variable Kidney Failure Risk Equation
 | NPE + deviation, q fixed at the prior mean (ablation) | 0.890 | 0.059 | 0.887 | 0.092 | — | — |
 | NPE, q pooled at the population mean + deviation | 0.895 | 0.058 | 0.899 | 0.089 | — | — |
 | NPE, q pooled + deviation with level-dependent drift | 0.889 | 0.060 | 0.890 | 0.092 | — | — |
-| Hybrid: NPE + learned residual correction | 0.897 | 0.061 | 0.905 | 0.100 | — | — |
-| Gradient boosting (trained on MIMIC) | 0.891 | 0.067 | 0.882 | 0.113 | — | — |
+| NPE, q fixed at the trial value + deviation | 0.899 | 0.057 | 0.897 | 0.091 | — | — |
+| NPE, q fixed at the trial value + deviation with drift | 0.894 | 0.059 | 0.895 | 0.095 | — | — |
+| Hybrid: NPE + learned residual correction | 0.902 | 0.061 | 0.908 | 0.101 | — | — |
+| Gradient boosting (trained on MIMIC) | 0.885 | 0.068 | 0.876 | 0.114 | — | — |
 
-AUC(method) − AUC(KFRE), last eGFR < 60, patient bootstrap 95 % CI: Last observed value +0.015 to +0.051; Per-patient OLS slope -0.019 to +0.054; Mixed-model slope (empirical Bayes) -0.006 to +0.063; Covariate mixed model (Gregorich 2023 style) +0.009 to +0.070; MLP ensemble (current app) -0.237 to -0.100; NPE, uniform prior -0.014 to +0.058; NPE, reweighted to the learned prior -0.023 to +0.046; NPE, retrained on the learned prior -0.017 to +0.051; NPE, learned prior + between-visit deviation -0.013 to +0.050; NPE + deviation, q fixed at the prior mean (ablation) -0.034 to +0.046; NPE, q pooled at the population mean + deviation -0.008 to +0.052; NPE, q pooled + deviation with level-dependent drift -0.021 to +0.047; Hybrid: NPE + learned residual correction -0.002 to +0.058; Gradient boosting (trained on MIMIC) -0.023 to +0.031.
+**Per horizon, last eGFR < 60 (primary comparison).** The KFRE gives a patient one score at every horizon while each method gives one per horizon, so pooling horizons (the table above) favours the methods; the comparison is therefore made within each horizon. AUC, and AUC(method) − AUC(KFRE) with its patient-bootstrap 95 % CI. Horizons with fewer than 10 events are left out: none.
+
+| Method | 1y: AUC | 1y: ΔAUC vs KFRE | 3y: AUC | 3y: ΔAUC vs KFRE |
+|---|---|---|---|---|
+| Visits (events) | 256 (42) | — | 162 (43) | — |
+| KFRE, 4-variable (linear predictor) | 0.952 | — | 0.816 | — |
+| Last observed value | 0.959 | +0.007 (-0.001 to +0.016) | 0.797 | -0.018 (-0.052 to +0.007) |
+| Per-patient OLS slope | 0.949 | -0.003 (-0.021 to +0.016) | 0.804 | -0.012 (-0.088 to +0.065) |
+| Mixed-model slope (empirical Bayes) | 0.953 | +0.001 (-0.013 to +0.014) | 0.812 | -0.004 (-0.064 to +0.061) |
+| Covariate mixed model (Gregorich 2023 style) | 0.954 | +0.002 (-0.010 to +0.014) | 0.829 | +0.013 (-0.033 to +0.059) |
+| MLP ensemble (current app) | 0.776 | -0.176 (-0.247 to -0.107) | 0.608 | -0.207 (-0.304 to -0.119) |
+| NPE, uniform prior | 0.950 | -0.002 (-0.017 to +0.013) | 0.812 | -0.004 (-0.076 to +0.073) |
+| NPE, reweighted to the learned prior | 0.951 | -0.001 (-0.016 to +0.013) | 0.795 | -0.020 (-0.095 to +0.057) |
+| NPE, retrained on the learned prior | 0.946 | -0.006 (-0.023 to +0.008) | 0.809 | -0.006 (-0.075 to +0.067) |
+| NPE, learned prior + between-visit deviation | 0.949 | -0.002 (-0.018 to +0.011) | 0.804 | -0.012 (-0.080 to +0.056) |
+| NPE + deviation, q fixed at the prior mean (ablation) | 0.932 | -0.020 (-0.069 to +0.013) | 0.802 | -0.014 (-0.082 to +0.058) |
+| NPE, q pooled at the population mean + deviation | 0.951 | -0.001 (-0.013 to +0.013) | 0.807 | -0.008 (-0.075 to +0.061) |
+| NPE, q pooled + deviation with level-dependent drift | 0.955 | +0.003 (-0.009 to +0.017) | 0.788 | -0.027 (-0.103 to +0.053) |
+| NPE, q fixed at the trial value + deviation | 0.956 | +0.005 (-0.007 to +0.018) | 0.793 | -0.023 (-0.089 to +0.040) |
+| NPE, q fixed at the trial value + deviation with drift | 0.955 | +0.003 (-0.008 to +0.015) | 0.793 | -0.022 (-0.094 to +0.047) |
+| Hybrid: NPE + learned residual correction | 0.952 | +0.001 (-0.019 to +0.022) | 0.811 | -0.005 (-0.063 to +0.052) |
+| Gradient boosting (trained on MIMIC) | 0.944 | -0.007 (-0.029 to +0.016) | 0.729 | -0.087 (-0.151 to -0.026) |
+
+Pooled over horizons (pre-specified in the external-validation plan; biased in favour of the methods, see above): AUC(method) − AUC(KFRE), last eGFR < 60, patient bootstrap 95 % CI: Last observed value +0.015 to +0.051; Per-patient OLS slope -0.019 to +0.054; Mixed-model slope (empirical Bayes) -0.006 to +0.063; Covariate mixed model (Gregorich 2023 style) +0.009 to +0.070; MLP ensemble (current app) -0.237 to -0.100; NPE, uniform prior -0.014 to +0.058; NPE, reweighted to the learned prior -0.023 to +0.046; NPE, retrained on the learned prior -0.017 to +0.051; NPE, learned prior + between-visit deviation -0.013 to +0.050; NPE + deviation, q fixed at the prior mean (ablation) -0.034 to +0.046; NPE, q pooled at the population mean + deviation -0.008 to +0.052; NPE, q pooled + deviation with level-dependent drift -0.021 to +0.047; NPE, q fixed at the trial value + deviation -0.008 to +0.049; NPE, q fixed at the trial value + deviation with drift -0.013 to +0.048; Hybrid: NPE + learned residual correction +0.001 to +0.062; Gradient boosting (trained on MIMIC) -0.031 to +0.027.
 
 ## Identifiability of the patient parameters (test patients)
 
@@ -229,7 +272,4 @@ Warning: a component lies within two SDs of an edge of the injury-rate box; the 
 
 ## Provenance
 
-This report was re-rendered after the run to drop an empty 5-year horizon (no patient had a held-out visit 5 years after the observed window) and to correct two sentences on imputation; no number changed.
-
-
-NephroQ 0.20.2, commit d6955bc866f5 (uncommitted changes); model configuration hash 98aceecd9d48; cohort content hash 0x7058ccdb179f02f8; seed 0; network weights {'stage1': '15e99f57d4e1', 'stage2': '68bb9c288e95', 'qpool': '10e5eb8e119e'}; Python 3.12.7, numpy 2.5.3, scikit-learn 1.9.1, torch 2.15.0+cpu.
+NephroQ 0.20.4, commit ddb5e892ad2d (uncommitted changes); model configuration hash 98aceecd9d48; cohort content hash 0x7058ccdb179f02f8; seed 0; network weights {'stage1': '15e99f57d4e1', 'stage2': '68bb9c288e95', 'qpool': '10e5eb8e119e', 'qtrial': 'd60571162b15'}; Python 3.12.7, numpy 2.5.3, scikit-learn 1.9.1, torch 2.15.0+cpu.

@@ -104,7 +104,8 @@ HORIZONS = {"1y": (0.5, 2.0, 1.0), "3y": (2.0, 4.0, 3.0), "5y": (4.0, 6.5, 5.0)}
 LEVELS = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95])
 COV_RANGES = dict(a1c=(5.5, 12.0), uacr0=(5.0, 3000.0), sbp=(105.0, 185.0))
 METHODS = ["population", "last", "ols", "theil_sen", "lmm_eb", "lmm_cov", "ls_rate", "mlp", "npe",
-           "npe_eb", "npe_pop", "npe_dev", "npe_dev_qfix", "npe_qpool", "npe_qpool_drift", "hybrid", "gbm"]
+           "npe_eb", "npe_pop", "npe_dev", "npe_dev_qfix", "npe_qpool", "npe_qpool_drift",
+           "npe_qtrial", "npe_qtrial_drift", "hybrid", "gbm"]
 REFERENCES = ["npe_dev", "gbm"]      # bootstrap differences are reported against these
                                      # (npe_dev = the v0.19.1 mechanistic reference)
 HIGHLIGHT = ("npe_qpool_drift", "hybrid")
@@ -121,6 +122,8 @@ LABELS = {"population": "Population parameters", "last": "Last observed value",
           "lmm_cov": "Covariate mixed model (Gregorich 2023 style)",
           "npe_qpool": "NPE, q pooled at the population mean + deviation",
           "npe_qpool_drift": "NPE, q pooled + deviation with level-dependent drift",
+          "npe_qtrial": "NPE, q fixed at the trial value + deviation",
+          "npe_qtrial_drift": "NPE, q fixed at the trial value + deviation with drift",
           "gbm": "Gradient boosting (trained on MIMIC)"}
 N_PRED_DRAWS = 1000                  # predictive draws per test patient
 NOISE_DF_MIN = 2.5                   # lower limit of the fitted Student-t degrees of freedom
@@ -368,14 +371,14 @@ def prior_mean_q(prior):
     return float(sum(r["weight"] * r["q_mean"] for r in rows))
 
 
-def collapse_q(prior, concentration=4000.0):
+def collapse_q(prior, concentration=4000.0, q=None):
     """The learned prior with q collapsed onto its population mean (Beta with a
     very large a + b in every component, SD ~0.02); the injury-rate part is kept.
     The per-patient q is barely identified from a 2-year window (contraction
     ~0.25), and the ablation that fixes it at the prior mean forecasts better, so
     the network trained under this prior infers the injury rate given the
     population q instead of averaging over feedback regimes."""
-    qbar = prior_mean_q(prior)
+    qbar = prior_mean_q(prior) if q is None else float(q)
     u = (qbar - popprior.Q_LO) / (popprior.Q_HI - popprior.Q_LO)
     q_ab = np.tile([u * concentration, (1 - u) * concentration], (len(prior.weights), 1))
     return popprior.PopulationPrior(prior.weights.copy(), q_ab, prior.s_mu_sd.copy(),
@@ -499,11 +502,13 @@ def _window_features(p, t_f):
     return np.concatenate([f, [t_f - p["t"][-1], t_f]])
 
 
-def _fit_boosting(X, y, seed=0, folds=5):
+def _fit_boosting(X, y, seed=0, folds=5, groups=None):
     """Mean and 5 % / 95 % quantile gradient boosting, plus the out-of-fold
     standardized residuals z = (y - mean) / sd used to recalibrate the predictive
     distribution (split-conformal style: quantile models scored on their own
-    training rows are over-confident)."""
+    training rows are over-confident). `groups` (one id per row, the patient) keeps
+    all rows of a patient in one fold: a patient's horizons share the window
+    features, so folds by row would leak and make the intervals too narrow."""
     from sklearn.ensemble import HistGradientBoostingRegressor
 
     def fit(Xf, yf):
@@ -517,7 +522,10 @@ def _fit_boosting(X, y, seed=0, folds=5):
 
     X, y = np.asarray(X), np.asarray(y)
     z = np.full(len(y), np.nan)
-    fold = np.random.default_rng(seed).integers(0, folds, len(y))
+    if groups is None:
+        groups = np.arange(len(y))
+    uniq, inv = np.unique(np.asarray(groups), return_inverse=True)
+    fold = np.random.default_rng(seed).integers(0, folds, len(uniq))[inv]
     for k in range(folds):
         tr, va = fold != k, fold == k
         if va.sum() == 0 or tr.sum() < 10:
@@ -543,11 +551,11 @@ def _calibrated_draws(mu, sd, z, rng, n=N_PRED_DRAWS):
 
 
 def fit_gbm(train, seed=0):
-    X, y = [], []
-    for p in train:
+    X, y, g = [], [], []
+    for i, p in enumerate(train):
         for t_f, e_f in p["future"].values():
-            X.append(_window_features(p, t_f)); y.append(e_f)
-    return _fit_boosting(np.array(X), np.array(y), seed)
+            X.append(_window_features(p, t_f)); y.append(e_f); g.append(i)
+    return _fit_boosting(np.array(X), np.array(y), seed, groups=np.array(g))
 
 
 def _mechanistic_forecast(net, p, tf, n_draws, seed):
@@ -662,13 +670,13 @@ def _hybrid_features(p, t_f, mu, sd):
 def fit_hybrid(train, fc, seed=0):
     """Gradient boosting on the residuals (observed - mechanistic posterior mean)
     of the stage-2 forecast, with the forecast and its spread as extra inputs."""
-    X, r = [], []
-    for p, f in zip(train, fc):
+    X, r, g = [], [], []
+    for i, (p, f) in enumerate(zip(train, fc)):
         mu, sd = f["lat"].mean(0), f["lat"].std(0)
         for j in range(len(f["tf"])):
             X.append(_hybrid_features(p, f["tf"][j], mu[j], sd[j]))
-            r.append(f["y"][j] - mu[j])
-    return _fit_boosting(np.array(X), np.array(r), seed)
+            r.append(f["y"][j] - mu[j]); g.append(i)
+    return _fit_boosting(np.array(X), np.array(r), seed, groups=np.array(g))
 
 
 # ==============================================================================
@@ -682,9 +690,9 @@ def _posterior_shape(post, sd_ref):
                 contr_s=float(1 - post[:, 1].var() / sd_ref[1] ** 2))
 
 
-# Original 4-variable Kidney Failure Risk Equation: hazard ratios and centring of
-# Tangri et al. 2016 (JAMA 315:164, doi 10.1001/jama.2015.18202, Table 2 and
-# Methods): age 0.80 per 10 years, male 1.28, eGFR 0.57 per 5 mL/min/1.73 m²,
+# Original 4-variable Kidney Failure Risk Equation: hazard ratios and centring
+# derived by Tangri et al. 2011 (JAMA 305:1553, doi 10.1001/jama.2011.451) and
+# validated unchanged by Tangri et al. 2016 (JAMA 315:164, doi 10.1001/jama.2015.18202): age 0.80 per 10 years, male 1.28, eGFR 0.57 per 5 mL/min/1.73 m²,
 # ACR 1.57 per log unit; centred at age 70, 56 % male, eGFR 36, ACR 170 mg/g.
 # Only the linear predictor is used (discrimination); the baseline survival is
 # not needed for an AUC and no absolute KFRE risk is reported.
@@ -698,7 +706,8 @@ def kfre_linear_predictor(age, male, egfr, acr):
 
 
 def predict_patient(p, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist, prior_sd,
-                    n_draws=N_PRED_DRAWS, seed=0, lmm_cov=None, dev_qpool=None, dev_drift=None):
+                    n_draws=N_PRED_DRAWS, seed=0, lmm_cov=None, dev_qpool=None, dev_drift=None,
+                    dev_qtrial=None):
     """Returns (keys, tf, {method: dict(mu, sd|None, draws|None)}, diagnostics)."""
     keys = sorted(p["future"])
     tf = np.array([p["future"][k][0] for k in keys])
@@ -761,6 +770,20 @@ def predict_patient(p, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist, 
             out["npe_qpool_drift"] = dict(
                 mu=lat3.mean(0) + dm, sd=None,
                 draws=noisy(lat3) + dm[None, :] + rng.standard_normal(lat3.shape) * np.sqrt(dvd)[None, :])
+    if "qtrial" in nets and dev_qtrial is not None:
+        # q fixed at the trial-calibrated value: q is not identifiable from routine
+        # eGFR, and the empirical-Bayes mean of q depends on the stage-1 network's
+        # seed (v0.20.4 seed runs), so this variant takes q from the trials
+        _, lat4 = _mechanistic_forecast(nets["qtrial"], p, tf, n_draws, seed)
+        dq, dqd = dev_qtrial
+        dv4 = deviation_var(dq, tf - t[-1])
+        out["npe_qtrial"] = dict(mu=lat4.mean(0), sd=None,
+                                 draws=noisy(lat4) + rng.standard_normal(lat4.shape) * np.sqrt(dv4)[None, :])
+        dm4 = deviation_mean(dqd, tf - t[-1], e[-1])
+        dvd4 = deviation_var(dqd, tf - t[-1])
+        out["npe_qtrial_drift"] = dict(
+            mu=lat4.mean(0) + dm4, sd=None,
+            draws=noisy(lat4) + dm4[None, :] + rng.standard_normal(lat4.shape) * np.sqrt(dvd4)[None, :])
     if lmm_cov is not None:
         mc, sc = predict_lmm_cov(lmm_cov, p, tf)
         out["lmm_cov"] = dict(mu=mc, sd=sc, draws=None)
@@ -803,14 +826,14 @@ def _crps_draws(x, y):
 
 
 def score_rows(test, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist, prior_sd,
-               verbose=True, lmm_cov=None, dev_qpool=None, dev_drift=None):
+               verbose=True, lmm_cov=None, dev_qpool=None, dev_drift=None, dev_qtrial=None):
     """One row per (patient, horizon, method), and one diagnostics row per patient."""
     rows, diags = [], []
     for i, p in enumerate(test):
         keys, tf, pred, diag = predict_patient(p, nets, mlp, lmm, gbm, hybrid, prior, noise,
                                                dev, persist, prior_sd, seed=i,
                                                lmm_cov=lmm_cov, dev_qpool=dev_qpool,
-                                               dev_drift=dev_drift)
+                                               dev_drift=dev_drift, dev_qtrial=dev_qtrial)
         diags.append({f"{st}_{k}": v for st, d in diag.items() for k, v in d.items()})
         e_end = p["e"][-1]
         kfre = float(kfre_linear_predictor(p.get("age", 70.0) + p["t"][-1],
@@ -987,25 +1010,45 @@ def summarize_composite(df, n_boot=1000, seed=0):
             res[m] = dict(auc=_auc(dm.event40.to_numpy(), dm.p_event40.to_numpy()),
                           brier=float(np.mean((dm.p_event40 - dm.event40) ** 2)))
         out[g] = res
-    # bootstrap of AUC differences versus the KFRE (eGFR < 60)
-    d = groups["egfr_lt60"]
-    pids = np.sort(d.pid.unique())
-    idx = {pid: k for k, pid in enumerate(pids)}
-    rng = np.random.default_rng(seed)
-    base = d[d.method == methods[0]] if methods else d.iloc[:0]
-    kb = base.pid.map(idx).to_numpy()
-    yb, lb = base.event40.to_numpy(), base.kfre_lp.to_numpy()
-    rows = {m: d[d.method == m] for m in methods}
-    diffs = {m: [] for m in methods}
-    if len(pids) and 0 < yb.sum() < len(yb):
-        for _ in range(n_boot):
-            w = np.bincount(rng.integers(0, len(pids), len(pids)), minlength=len(pids)).astype(float)
-            a_k = _auc(yb, lb, w[kb])
-            for m, dm in rows.items():
-                diffs[m].append(_auc(dm.event40.to_numpy(), dm.p_event40.to_numpy(),
-                                     w[dm.pid.map(idx).to_numpy()]) - a_k)
-    out["delta_auc_vs_kfre"] = {m: (float(np.nanpercentile(v, 2.5)), float(np.nanpercentile(v, 97.5)))
-                                for m, v in diffs.items() if len(v)}
+    # bootstrap of AUC differences versus the KFRE (eGFR < 60). The KFRE gives a
+    # patient one score at every horizon while the methods give one per horizon, so
+    # pooling horizons favours the methods: the per-horizon comparison is primary,
+    # the pooled one is kept because the external-validation plan pre-specified it.
+    def delta_ci(d):
+        pids = np.sort(d.pid.unique())
+        idx = {pid: k for k, pid in enumerate(pids)}
+        rng = np.random.default_rng(seed)
+        base = d[d.method == methods[0]] if methods else d.iloc[:0]
+        kb = base.pid.map(idx).to_numpy()
+        yb, lb = base.event40.to_numpy(), base.kfre_lp.to_numpy()
+        rows = {m: d[d.method == m] for m in methods}
+        diffs = {m: [] for m in methods}
+        if len(pids) and 0 < yb.sum() < len(yb):
+            for _ in range(n_boot):
+                w = np.bincount(rng.integers(0, len(pids), len(pids)),
+                                minlength=len(pids)).astype(float)
+                a_k = _auc(yb, lb, w[kb])
+                for m, dm in rows.items():
+                    diffs[m].append(_auc(dm.event40.to_numpy(), dm.p_event40.to_numpy(),
+                                         w[dm.pid.map(idx).to_numpy()]) - a_k)
+        return {m: (float(np.nanpercentile(v, 2.5)), float(np.nanpercentile(v, 97.5)))
+                for m, v in diffs.items() if len(v)}
+
+    out["delta_auc_vs_kfre"] = delta_ci(groups["egfr_lt60"])
+    out["by_horizon"] = {}
+    for h in HORIZONS:
+        d = groups["egfr_lt60"][groups["egfr_lt60"].horizon == h]
+        ref = d[d.method == methods[0]] if methods else d.iloc[:0]
+        if len(ref) == 0:
+            continue
+        res = dict(n=len(ref), events=int(ref.event40.sum()),
+                   kfre_auc=_auc(ref.event40.to_numpy(), ref.kfre_lp.to_numpy()))
+        for m in methods:
+            dm = d[d.method == m]
+            res[m] = dict(auc=_auc(dm.event40.to_numpy(), dm.p_event40.to_numpy()),
+                          brier=float(np.mean((dm.p_event40 - dm.event40) ** 2)))
+        res["delta"] = delta_ci(d) if res["events"] >= 10 else {}
+        out["by_horizon"][h] = res
     return out
 
 
@@ -1177,6 +1220,16 @@ def report(tables, ev, ci, meta):
                      + f" per year at those last eGFR values; variance {dd['v0']:.1f} + "
                      f"{dd['v1']:.1f} × years; log-likelihood gain {dd['loglik_gain_per_visit']:.2f} "
                      f"per visit over measurement noise alone.\n")
+    dq = meta.get("dev_qtrial")
+    if dq:
+        d0, d1 = dq
+        c = d1["drift"]
+        L.append(f"q fixed at the trial-calibrated value ({npe.Q_POP:g}; added in v0.20.4 because the "
+                 f"empirical-Bayes mean of q depends on the network seed): network trained under the "
+                 f"learned prior with q collapsed onto that value; deviation variance {d0['v0']:.1f} + "
+                 f"{d0['v1']:.1f} × years; with drift, mean = years × ({c[0]:+.2f} {c[1]:+.2f} × "
+                 f"(last eGFR − 60)/30 {c[2]:+.2f} × max(last eGFR − 90, 0)/10), variance "
+                 f"{d1['v0']:.1f} + {d1['v1']:.1f} × years.\n")
     lc = meta.get("lmm_cov")
     if lc:
         cv = lc.get("covariates", list(COV_LMM))
@@ -1188,6 +1241,9 @@ def report(tables, ev, ci, meta):
         title = "All horizons pooled" if h == "all" else f"Horizon {h} after the last observed visit"
         n = next(iter(tables[h].values()))["n"]
         L.append(f"## {title} (n = {n} patient-visits)\n")
+        if h == _horizons_with_visits(tables)[0]:
+            L.append("Errors in mL/min/1.73 m². Bias = mean of predicted − observed eGFR "
+                     "(negative: the forecast falls faster than the observations).\n")
         L.append("| Method | RMSE | MAE | Bias | 90 % coverage | CRPS |")
         L.append("|---|---|---|---|---|---|")
         for m, r in tables[h].items():
@@ -1213,9 +1269,12 @@ def report(tables, ev, ci, meta):
                  + " | ".join(f2(tables[h][m]["cstat"]) for h in hs) + " |")
     L.append("")
     for ref, rows in ci.items():
-        L.append(f"## Differences versus {LABELS[ref]} (patient bootstrap, 95 % CI)\n")
-        L.append("Method minus reference. Positive RMSE, MAE or CRPS = worse than the "
-                 "reference; coverage in percentage points (nominal 90 %); positive AUC = better.\n")
+        L.append(f"## Differences versus {LABELS[ref]}, all horizons pooled (patient bootstrap, "
+                 f"95 % CI)\n")
+        L.append("Method minus reference, over the held-out visits of all horizons together. "
+                 "Positive RMSE, MAE or CRPS = worse than the reference; coverage in percentage "
+                 "points, where neither sign is better in itself (the target is 90 %); positive "
+                 "AUC = better.\n")
         L.append("| Method | ΔRMSE | ΔMAE | ΔCRPS | Δcoverage 90 % (pp) | ΔAUC, eGFR < 30 |")
         L.append("|---|---|---|---|---|---|")
         for m, d in rows.items():
@@ -1233,7 +1292,7 @@ def report(tables, ev, ci, meta):
         L.append("\n## Composite event: eGFR fallen ≥ 40 % from the last observed value, or < 15, "
                  "at a held-out visit\n")
         L.append("The published comparator is the original 4-variable Kidney Failure Risk Equation "
-                 "(age, sex, eGFR, UACR; hazard ratios of Tangri et al. 2016), evaluated at the end of "
+                 "(age, sex, eGFR, UACR; hazard ratios of Tangri et al. 2011, validated by Tangri et al. 2016), evaluated at the end of "
                  "the observed window and used as a ranking only (AUC), because its outcome is kidney "
                  "failure, not this composite, and its baseline survival is not applied. "
                  + meta.get("uacr_note", "Most UACR values are imputed with the training median; "
@@ -1249,8 +1308,36 @@ def report(tables, ev, ci, meta):
         for m in [m for m in METHODS if m in cp["all"]]:
             L.append(f"| {LABELS[m]} | " + " | ".join(
                 f"{_f3(cp[g][m]['auc'])} | {_f3(cp[g][m]['brier'])}" for g, _ in names) + " |")
+        bh = cp.get("by_horizon") or {}
+        if bh:
+            L.append("\n**Per horizon, last eGFR < 60 (primary comparison).** The KFRE gives a "
+                     "patient one score at every horizon while each method gives one per horizon, "
+                     "so pooling horizons (the table above) favours the methods; the comparison "
+                     "is therefore made within each horizon. AUC, and AUC(method) − AUC(KFRE) "
+                     "with its patient-bootstrap 95 % CI. Horizons with fewer than 10 events are "
+                     "left out: "
+                     + (", ".join(f"{h} ({bh[h]['n']} visits, {bh[h]['events']} events)"
+                                  for h in bh if bh[h]["events"] < 10) or "none")
+                     + ".\n")
+            hs = [h for h in bh if bh[h]["events"] >= 10]
+            L.append("| Method | " + " | ".join(f"{h}: AUC | {h}: ΔAUC vs KFRE" for h in hs) + " |")
+            L.append("|---|" + "---|---|" * len(hs))
+            L.append("| Visits (events) | " + " | ".join(f"{bh[h]['n']} ({bh[h]['events']}) | —"
+                                                        for h in hs) + " |")
+            L.append("| KFRE, 4-variable (linear predictor) | " + " | ".join(
+                f"{_f3(bh[h]['kfre_auc'])} | —" for h in hs) + " |")
+            for m in [m for m in METHODS if m in cp["all"]]:
+                cells = []
+                for h in hs:
+                    v = bh[h].get("delta", {}).get(m)
+                    pt = bh[h][m]["auc"] - bh[h]["kfre_auc"]
+                    cells.append(f"{_f3(bh[h][m]['auc'])} | "
+                                 + (f"{pt:+.3f} ({v[0]:+.3f} to {v[1]:+.3f})" if v else "—"))
+                L.append(f"| {LABELS[m]} | " + " | ".join(cells) + " |")
         if cp.get("delta_auc_vs_kfre"):
-            L.append("\nAUC(method) − AUC(KFRE), last eGFR < 60, patient bootstrap 95 % CI: "
+            L.append("\nPooled over horizons (pre-specified in the external-validation plan; "
+                     "biased in favour of the methods, see above): AUC(method) − AUC(KFRE), last "
+                     "eGFR < 60, patient bootstrap 95 % CI: "
                      + "; ".join(f"{LABELS[m]} {_ci(v, 1, '{:+.3f}')}"
                                  for m, v in cp["delta_auc_vs_kfre"].items()) + ".")
     idf = meta.get("identifiability")
@@ -1316,7 +1403,7 @@ def plot(df, tables, path):
     methods = [m for m in METHODS if m in set(df.method)]
     col = {"population": "#999999", "last": "#bdbdbd", "ls_rate": "#56B4E9", "mlp": "#D55E00",
            "npe": "#9ecae1", "npe_eb": "#6baed6", "npe_pop": "#4292c6", "npe_dev": "#0072B2",
-           "npe_dev_qfix": "#08306b", "npe_qpool": "#41ab5d", "npe_qpool_drift": "#00441b", "lmm_cov": "#7a0177", "hybrid": "#000000", "ols": "#E69F00", "theil_sen": "#F0E442", "lmm_eb": "#CC79A7",
+           "npe_dev_qfix": "#08306b", "npe_qpool": "#41ab5d", "npe_qpool_drift": "#00441b", "npe_qtrial": "#74c476", "npe_qtrial_drift": "#006d2c", "lmm_cov": "#7a0177", "hybrid": "#000000", "ols": "#E69F00", "theil_sen": "#F0E442", "lmm_eb": "#CC79A7",
            "gbm": "#009E73"}
     fig, ax = plt.subplots(1, 2, figsize=(7.2, 3.6))
     hs = _horizons_with_visits(tables)
@@ -1350,6 +1437,11 @@ def fit_components(train, noise_model="t", noise_sd=8.7, mlp=None, seed=0, verbo
     """Everything learned from the TRAINING patients, so that an external cohort can be
     scored with the same frozen components (validate_external.py)."""
     npe_kwargs = dict(npe_kwargs or {})
+    if seed != 0 and "seed" not in npe_kwargs:
+        # cached weights are keyed by noise model and prior, not by seed: a seed
+        # other than 0 must train its own networks, or a seed-robustness run would
+        # silently reuse the seed-0 networks
+        npe_kwargs.update(seed=seed, save=False)
     if noise_fixed is not None:
         scale, df_ = float(noise_fixed[0]), (None if noise_fixed[1] is None else float(noise_fixed[1]))
         n_pairs = 0
@@ -1370,7 +1462,10 @@ def fit_components(train, noise_model="t", noise_sd=8.7, mlp=None, seed=0, verbo
     qprior = collapse_q(prior)
     qpool = npe.load_or_train(noise_sd=scale, noise_df=df_, prior=qprior, verbose=verbose,
                               **npe_kwargs)
-    nets = dict(stage1=stage1, stage2=stage2, qpool=qpool)
+    qtprior = collapse_q(prior, q=npe.Q_POP)
+    qtrial = npe.load_or_train(noise_sd=scale, noise_df=df_, prior=qtprior, verbose=verbose,
+                               **npe_kwargs)
+    nets = dict(stage1=stage1, stage2=stage2, qpool=qpool, qtrial=qtrial)
     if mlp is None:
         mlp = pz.get_estimator()
     lmm = fit_lmm_eb(train)
@@ -1395,9 +1490,13 @@ def fit_components(train, noise_model="t", noise_sd=8.7, mlp=None, seed=0, verbo
     if verbose:
         print(f"q-pooled deviation: v0 {dev_qpool['v0']:.1f}, v1 {dev_qpool['v1']:.1f}; with drift "
               f"{dev_drift['drift']} (v0 {dev_drift['v0']:.1f}, v1 {dev_drift['v1']:.1f})")
+    if verbose:
+        print(f"q fixed at the trial value ({npe.Q_POP}): forecasts at the training patients' held-out visits...")
+    fc4 = train_forecasts(train, qtrial, n_draws=train_draws)
+    dev_qtrial = (fit_deviation(fc4, noise, seed=seed), fit_deviation(fc4, noise, seed=seed, drift=True))
     prior_sd = dict(uniform=prior_marginal_sd(None), learned=prior_marginal_sd(prior))
 
-    return dict(noise=noise, n_pairs=n_pairs, nets=nets, prior=prior, qprior=qprior, mlp=mlp,
+    return dict(dev_qtrial=dev_qtrial, noise=noise, n_pairs=n_pairs, nets=nets, prior=prior, qprior=qprior, mlp=mlp,
                 lmm=lmm, lmm_cov=lmm_cov, persist=persist, gbm=gbm, dev=dev, hybrid=hybrid,
                 dev_qpool=dev_qpool, dev_drift=dev_drift, prior_sd=prior_sd)
 
@@ -1435,7 +1534,7 @@ def run(cohort, patients_csv=None, noise_model="t", noise_sd=8.7, mlp=None, seed
 
     df, diag = score_rows(test, nets, mlp, lmm, gbm, hybrid, prior, noise, dev, persist,
                           prior_sd, verbose=verbose, lmm_cov=lmm_cov, dev_qpool=dev_qpool,
-                          dev_drift=dev_drift)
+                          dev_drift=dev_drift, dev_qtrial=c["dev_qtrial"])
     tables, ev, ci = summarize(df, n_boot=n_boot, seed=seed)
     composite = summarize_composite(df, n_boot=n_boot, seed=seed)
     meta = dict(n_cohort=int(cohort.patient_id.nunique()), n_eligible=len(patients),
@@ -1445,6 +1544,7 @@ def run(cohort, patients_csv=None, noise_model="t", noise_sd=8.7, mlp=None, seed
                            n_pairs=n_pairs, fixed=noise_fixed is not None),
                 composite=composite,
                 deviation=dev, deviation_qpool=dev_qpool, deviation_drift=dev_drift, q_pooled=qprior.extra["q_pooled"],
+                dev_qtrial=c["dev_qtrial"],
                 lmm_cov=(None if lmm_cov is None else
                          dict(beta=[round(float(b), 3) for b in lmm_cov["beta"]],
                               D=np.round(lmm_cov["D"], 2).tolist(),
@@ -1486,6 +1586,9 @@ if __name__ == "__main__":
                     help="small networks and bootstrap, for CI smoke runs on synthetic data")
     ap.add_argument("--threads", type=int, default=None,
                     help="cores to use (default: $NEPHROQ_THREADS, else all available)")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="seed for networks, prior and gradient boosting (non-zero: networks "
+                         "retrained, not read from the cache)")
     a = ap.parse_args()
     print(f"Using at most {outputs.limit_threads(a.threads)} cores")
     RESULTS = outputs.results_dir(a.out_dir)
@@ -1495,7 +1598,7 @@ if __name__ == "__main__":
         if a.quick else dict(n_boot=a.n_boot, prior_boot=a.prior_boot)
     fixed = (a.noise_scale, a.noise_df) if a.noise_scale is not None else None
     df, tables, ev, ci, meta = run(cohort, a.patients, a.noise_model, a.noise_sd,
-                                   noise_fixed=fixed,
+                                   noise_fixed=fixed, seed=a.seed,
                                    prior_ks=(a.prior_k,) if a.prior_k else (1, 2, 3), **kw)
     base = f"mimic_patient_validation{a.tag}"
     df.to_csv(os.path.join(RESULTS, base + "_rows.csv"), index=False)  # never share

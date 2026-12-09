@@ -53,6 +53,7 @@ def test_external_pipeline_reports_with_an_empty_horizon(tmp_path):
         prior_boot=2, train_draws=50, npe_kwargs=dict(n_train=3000, epochs=1, save=False))
     assert meta["n_test"] == len(set(df.pid)) and "5y" not in set(df.horizon)
     assert np.isfinite(tables["all"]["npe_qpool_drift"]["rmse"])
+    assert np.isfinite(tables["all"]["npe_qtrial_drift"]["rmse"])
     text = vm.report(tables, ev, ci, meta)
     assert text.startswith("# External validation") and "Horizon 5y" not in text and "| nan |" not in text
     vm.plot(df, tables, str(tmp_path / "ext.png"))
